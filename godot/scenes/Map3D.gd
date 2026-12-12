@@ -73,6 +73,7 @@ var _hover_hex := Vector2i(-9999, -9999)
 var _press_pos := Vector2.ZERO
 var _dragged := false
 var _touches := {}        ## indice dito → posizione (per il pinch a due dita)
+var tocco := ToccoMappa.new()   ## gesti con le dita (modulo comune della ludoteca)
 var _pinch_dist := 0.0
 var _twist_ang := 0.0
 var active := true   ## Main lo mette a false quando la 3D è nascosta (no refresh)
@@ -2152,6 +2153,25 @@ func _reset_camera() -> void:
 	_update_camera()
 
 
+## clic (o tocco semplice): prima prova il click preciso sulla pedina; altrimenti l'esagono.
+func _clic_in(pos: Vector2) -> void:
+	var pid := _pick_piece(pos)
+	if pid == "" or not _try_direct_select(pid):
+		var s := Game.state
+		var hx := Vector2i(-1, -1)
+		# Nel Fuoco (scelta tiratore/leader) usa l'esagano della pedina
+		# cliccata: niente parallasse, si seleziona sempre l'unità giusta.
+		if pid != "" and s != null \
+				and s.current_order == Domain.OrderType.FIRE and s.fire_target_q < 0:
+			var pu := s.unit_by_id(pid)
+			if pu != null:
+				hx = Vector2i(pu.q, pu.r)
+		if hx.x < 0:
+			hx = _pick_hex(pos)
+		if hx.x >= 0:
+			Game.click_hex(hx.x, hx.y)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	# Modalità LOS: il tasto sinistro sposta le estremità (no rotazione camera).
 	if Game.state != null and Game.state.los_mode and _handle_los_input_3d(event):
@@ -2164,42 +2184,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		_zoom(1.0 + (event as InputEventPanGesture).delta.y * 0.04)
 		return
 	# Schermo a tocco (iPad): un dito trascina la mappa; due dita pizzicano per
-	# lo zoom, ruotano per girare la vista e, trascinate insieme in verticale,
-	# la inclinano.
-	if event is InputEventScreenTouch:
-		var st := event as InputEventScreenTouch
-		if st.pressed:
-			_touches[st.index] = st.position
-		else:
-			_touches.erase(st.index)
-		_pinch_dist = 0.0
-		_twist_ang = 0.0
-		if _touches.size() >= 2:
-			_dragged = true
-			var p0: Array = _touches.values()
-			_pinch_dist = (p0[0] as Vector2).distance_to(p0[1])
-			_twist_ang = ((p0[1] as Vector2) - (p0[0] as Vector2)).angle()
+	# lo zoom, ruotano per girare la vista nello stesso verso delle dita e,
+	# trascinate insieme in verticale, la inclinano. Dopo un gesto a due dita il
+	# dito rimasto non sposta la mappa finché non si alzano tutte le dita.
+	var g := tocco.evento(event)
+	if not g.is_empty():
+		if g["clic"]:
+			_clic_in(g["centro"])
+		if g["dita"] >= 2:
+			_hide_tooltip()
+		_cam_dist = clampf(_cam_dist / g["zoom"], 6.0, 200.0)
+		_cam_yaw += g["ruota"]                                                   # la mappa gira come le dita
+		_cam_pitch = clampf(_cam_pitch + g["inclina"] * ORBIT_SPEED, 0.2, 1.45)  # dita che salgono: vista più radente
+		_pan(g["sposta"])
 		return
-	if event is InputEventScreenDrag:
-		var sd := event as InputEventScreenDrag
-		_touches[sd.index] = sd.position
-		if _touches.size() >= 2:
-			var pts: Array = _touches.values()
-			var d: float = (pts[0] as Vector2).distance_to(pts[1])
-			var ang: float = ((pts[1] as Vector2) - (pts[0] as Vector2)).angle()
-			if _pinch_dist > 0.0 and d > 1.0:
-				_zoom(_pinch_dist / d)
-				_cam_yaw += wrapf(ang - _twist_ang, -PI, PI)
-				_cam_pitch = clampf(_cam_pitch + sd.relative.y * 0.5 * ORBIT_SPEED, 0.2, 1.45)
-				_update_camera()
-			_pinch_dist = d
-			_twist_ang = ang
-			_dragged = true
-		elif sd.relative.length() > 0.0:
-			if sd.position.distance_to(_press_pos) > 8.0:
-				_dragged = true
-			_pan(sd.relative)
-		return
+	if ToccoMappa.mouse_finto(event):
+		return   # il mouse simulato dal tocco tace: il tocco è già gestito sopra
 	# Mouse (desktop).
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -2209,22 +2209,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_dragged = false
 				_hide_tooltip()
 			elif not _dragged:
-				# Prima prova il click preciso sulla pedina; altrimenti l'esagono.
-				var pid := _pick_piece(mb.position)
-				if pid == "" or not _try_direct_select(pid):
-					var s := Game.state
-					var hx := Vector2i(-1, -1)
-					# Nel Fuoco (scelta tiratore/leader) usa l'esagano della pedina
-					# cliccata: niente parallasse, si seleziona sempre l'unità giusta.
-					if pid != "" and s != null \
-							and s.current_order == Domain.OrderType.FIRE and s.fire_target_q < 0:
-						var pu := s.unit_by_id(pid)
-						if pu != null:
-							hx = Vector2i(pu.q, pu.r)
-					if hx.x < 0:
-						hx = _pick_hex(mb.position)
-					if hx.x >= 0:
-						Game.click_hex(hx.x, hx.y)
+				_clic_in(mb.position)
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_zoom(0.9)
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:

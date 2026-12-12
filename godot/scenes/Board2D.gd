@@ -33,6 +33,7 @@ var _font_bold: Font
 var _press := Vector2.ZERO
 var _dragged := false
 var _touches := {}
+var tocco := ToccoMappa.new()
 var _pinch_d := 0.0
 var _last_tap := 0
 var _hover := Vector2i(-1, -1)
@@ -430,32 +431,36 @@ func _zoom_at(pos: Vector2, factor: float) -> void:
 	queue_redraw()
 
 
+## clic (o tocco semplice) in un punto: doppio tocco fuori dalla mappa = vista iniziale
+func _clic_in(pos: Vector2) -> void:
+	var now := Time.get_ticks_msec()
+	var h := hex_at(pos)
+	if now - _last_tap < 320 and h.x < 0:
+		reset_view()
+	_last_tap = now
+	if h.x >= 0:
+		hex_info.emit(h.x, h.y)
+		Game.click_hex(h.x, h.y)
+
+
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch:
-		var t := event as InputEventScreenTouch
-		if t.pressed:
-			_touches[t.index] = t.position
-		else:
-			_touches.erase(t.index)
-		if _touches.size() == 2:
-			var v: Array = _touches.values()
-			_pinch_d = (v[0] as Vector2).distance_to(v[1])
-			_dragged = true
+	# dita (iPad, telefoni): un dito sposta, due dita pizzicano; dopo un gesto a due dita
+	# il dito rimasto non sposta la mappa finché non si alzano tutte le dita
+	var g := tocco.evento(event)
+	if not g.is_empty():
+		if g["clic"]:
+			_clic_in(g["centro"])
+		var sp: Vector2 = g["sposta"]
+		if sp != Vector2.ZERO:
+			view_origin += sp
+			_custom = true
+			queue_redraw()
+		if not is_equal_approx(g["zoom"], 1.0):
+			_zoom_at(g["centro"], g["zoom"])
+		accept_event()
 		return
-	if event is InputEventScreenDrag:
-		var d := event as InputEventScreenDrag
-		_touches[d.index] = d.position
-		if _touches.size() >= 2:
-			var v2: Array = _touches.values()
-			var nd := (v2[0] as Vector2).distance_to(v2[1])
-			var mid := ((v2[0] as Vector2) + (v2[1] as Vector2)) * 0.5 - global_position
-			if _pinch_d > 1.0:
-				_zoom_at(mid, nd / _pinch_d)
-			_pinch_d = nd
-			view_origin += d.relative * 0.5
-			_dragged = true
-			accept_event()
-		return
+	if ToccoMappa.mouse_finto(event):
+		return   # il mouse simulato dal tocco tace: il tocco è già gestito sopra
 	if event is InputEventMagnifyGesture:
 		_zoom_at((event as InputEventMagnifyGesture).position, (event as InputEventMagnifyGesture).factor)
 		return
@@ -475,14 +480,7 @@ func _gui_input(event: InputEvent) -> void:
 				_press = mb.position
 				_dragged = _touches.size() >= 2
 			elif not _dragged and _touches.size() < 2:
-				var now := Time.get_ticks_msec()
-				var h := hex_at(mb.position)
-				if now - _last_tap < 320 and h.x < 0:
-					reset_view()
-				_last_tap = now
-				if h.x >= 0:
-					hex_info.emit(h.x, h.y)
-					Game.click_hex(h.x, h.y)
+				_clic_in(mb.position)
 		return
 	if event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
