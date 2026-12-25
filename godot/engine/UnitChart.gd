@@ -304,6 +304,9 @@ static func _weapon(id: String, faction: int, label: String, nat: String) -> Uni
 	# sempre ordnance; per i cannoni la carta lo segna esplicitamente.
 	u.ordnance = bool(s.get("ordnance", false)) or cls == Domain.UnitClass.MORTAR or cls == Domain.UnitClass.AT
 	u.min_range = int(s.get("min_range", 0))
+	u.smoke_capable = bool(s.get("smoke", false))
+	u.fix_n = int(s.get("fix", 2))
+	u.elim_n = int(s.get("elim", 2))
 	# Arte stand-in: i Tedeschi hanno solo "Light MG"; i Russi anche "Medium MG".
 	var heavy := not label.begins_with("Light")
 	if faction == Domain.Faction.RUSSIAN and heavy:

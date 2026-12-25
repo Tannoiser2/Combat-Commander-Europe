@@ -189,14 +189,19 @@ static func has_los(
 ## SINGOLO più grande. Il terreno che ostacola conta solo se non sta più in basso
 ## dell'estremo più alto (T88.5); il fumo ostacola sempre, anche nell'esagono del
 ## tiratore o del bersaglio (10.3.4).
-const SMOKE_HINDRANCE := 3   ## modello a fumo booleano: valore rappresentativo
+const SMOKE_HINDRANCE := 3   ## fumo senza valore registrato (vecchi salvataggi, eventi)
+
+## Ostacolo del Fumo nell'esagono (T94): il valore del segnalino, da 1 a 10.
+static func smoke_of(hd: GameState.HexData) -> int:
+	if hd == null or not hd.has_smoke:
+		return 0
+	return hd.smoke if hd.smoke > 0 else SMOKE_HINDRANCE
 
 static func los_hindrance(q1: int, r1: int, q2: int, r2: int, state: GameState) -> int:
 	var best := 0
 	for p in [Vector2i(q1, r1), Vector2i(q2, r2)]:
 		var ehd: GameState.HexData = state.hex_at(p.x, p.y)
-		if ehd != null and ehd.has_smoke:
-			best = maxi(best, SMOKE_HINDRANCE)
+		best = maxi(best, smoke_of(ehd))
 	var dist := distance(q1, r1, q2, r2)
 	if dist <= 1:
 		return best
@@ -207,8 +212,7 @@ static func los_hindrance(q1: int, r1: int, q2: int, r2: int, state: GameState) 
 		if hd != null:
 			if maxi(hd.elevation, _terrain_elevation(hd.terrain)) >= hi:
 				best = maxi(best, int(Domain.TERRAIN_HINDRANCE.get(hd.terrain, 0)))
-			if hd.has_smoke:
-				best = maxi(best, SMOKE_HINDRANCE)
+			best = maxi(best, smoke_of(hd))
 	# Recinzione: ostacolo 1 se la LOS la attraversa, ma libera se è un lato
 	# dell'esagono del tiratore o del bersaglio.
 	for i in range(1, dist):

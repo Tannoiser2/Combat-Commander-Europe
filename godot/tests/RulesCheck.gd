@@ -69,5 +69,62 @@ func _ready() -> void:
 		ok((Flow.support_data().get(nat, []) as Array).size() >= 20, "tabella %s presente" % nat)
 	var u := fl._spawn_support(Flow.AX, fl.support_items(Flow.AX, 6, false).filter(func(i: Dictionary) -> bool: return String(i["tipo"]) == "team")[0], Vector2i(7, 9))
 	ok(u != null and fl.s.weapon_carried_by(u.id) != null and u.has_sides, "il Team di supporto arriva con la sua arma e il lato rotto")
+	# ── Correzioni della v0.52 ──
+	var L: Unit = null
+	var sq: Unit = null
+	for m in fl.men(Flow.AX):
+		if m.is_leader() and L == null:
+			L = m
+		elif m.type == Domain.UnitType.SQUAD and sq == null:
+			sq = m
+	ok(L != null and sq != null, "scenario 1: un comandante e una Squadra tedeschi")
+	if L != null and sq != null:
+		var keep := L.command
+		for m in fl.men(Flow.AX):
+			m.activated = false
+		fl.s.set_unit_pos(sq, L.q, L.r)
+		L.command = 0
+		ok(fl.followers_of(L).has(sq), "Comando 0: il comandante attiva chi sta nel suo esagono (3.3.1.1)")
+		var nb: Vector2i = HexGrid.neighbors(L.q, L.r)[0]
+		fl.s.set_unit_pos(sq, nb.x, nb.y)
+		ok(not fl.followers_of(L).has(sq), "Comando 0: non attiva chi è nell'esagono accanto")
+		fl.s.set_unit_pos(sq, L.q, L.r)
+		L.command = 2
+		var alone := sq.fp + (1 if sq.fp_boxed else 0)
+		var here := 0
+		for m in fl._side_at(Flow.AX, L.pos()):
+			if m.id != sq.id and m.id != L.id:
+				here += maxi(0, Rules.fp_with_command(fl.s, m)) + (1 if m.fp_boxed else 0)
+		ok(fl._melee_fp(Flow.AX, L.pos()) == alone + 2 + here + L.fp + (1 if L.fp_boxed else 0),
+			"corpo a corpo: la Squadra conta l'FP corrente, col Comando (O16.4.1)")
+		sq.suppressed = true
+		ok(fl._melee_fp(Flow.AX, L.pos()) == alone + 1 + here + L.fp + (1 if L.fp_boxed else 0), "corpo a corpo: la soppressione toglie 1 FP")
+		sq.suppressed = false
+		L.command = keep
+	var sh := Vector2i(3, 3)
+	var v1 := fl.place_smoke(sh)
+	ok(v1 >= 1 and v1 <= 10 and HexGrid.smoke_of(fl.s.hex_at(3, 3)) == v1, "Fumo: valore pescato da 1 a 10 (T94)")
+	fl.s.hex_at(3, 3).smoke = 10
+	fl.place_smoke(sh)
+	ok(HexGrid.smoke_of(fl.s.hex_at(3, 3)) == 10, "Fumo su Fumo: resta il valore più alto (8.1.4)")
+	ok(HexGrid.los_hindrance(3, 3, 3, 5, fl.s) >= 10, "il Fumo ostacola anche chi spara DA dentro (10.3.4)")
+	var w: Unit = fl.s.weapon_carried_by(u.id)
+	w.efficient = false
+	w.fix_n = 2
+	w.elim_n = 2
+	fl._check_broken_weapons("C5")
+	ok(fl.s.units.has(w.id) and not w.efficient, "arma guasta, esagono casuale 5: resta guasta (11.4)")
+	fl._check_broken_weapons("C2")
+	ok(w.efficient, "arma guasta, esagono casuale 2: riparata")
+	w.efficient = false
+	fl._check_broken_weapons("C9")
+	ok(not fl.s.units.has(w.id), "arma guasta, esagono casuale 9: eliminata")
+	var hm := UnitChart.build_unit("x-hmg", Flow.AL, "Heavy MG", 0, 0, "US")
+	ok(hm.fp == 8 and hm.fix_n == 6 and hm.range_boxed, "Heavy MG americana: FP 8, si ripara con 1-6")
+	var mm := UnitChart.build_unit("x-mm", Flow.AX, "Medium Mortar", 0, 0, "DE")
+	ok(mm.ordnance and mm.smoke_capable and mm.min_range == 3, "mortaio medio tedesco: tiro curvo, fumogeni, gittata minima 3")
+	var fla := UnitChart._mk("x-fl", Flow.AX, Domain.UnitType.WEAPON, Domain.UnitClass.MG, "Lanciafiamme")
+	ok(fl.special_kind(fla) == "flame" and not fl._can_opfire(fla), "Lanciafiamme: arma speciale, niente Fuoco di Opportunità (11.6)")
+	ok(not fl._can_opfire(mm), "armi a tiro curvo: niente Fuoco di Opportunità (A33.3)")
 	print("RULES_RESULT: %s (%d controlli, %d falliti)" % ["PASS" if fails == 0 else "FAIL", total, fails])
 	get_tree().quit(0 if fails == 0 else 1)

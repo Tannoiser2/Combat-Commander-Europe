@@ -197,6 +197,12 @@ func _idx(opts: Array, id: String) -> int:
 
 ## Indice dell'opzione scelta per la decisione in sospeso.
 func pick() -> int:
+	var i := _pick_inner()
+	var n: int = (flow.pending["options"] as Array).size()
+	return i if i >= 0 and i < n else 0
+
+
+func _pick_inner() -> int:
 	var p := flow.pending
 	var opts: Array = p["options"]
 	var f: int = p["who"]

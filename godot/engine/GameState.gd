@@ -16,6 +16,7 @@ class HexData:
 	var has_railway: bool = false  # ferrovia (tariffa strada in movimento)
 	var has_foxhole: bool = false  # buca/trincea (Trincerarsi): +3 copertura
 	var has_smoke: bool = false    # fumo (Granate Fumogene): hindrance
+	var smoke: int = 0             # valore del segnalino Fumo (T94: da 1 a 10)
 	var has_blaze: bool = false    # incendio (E46): terreno impassabile
 	var fortification: int = 0     # Domain.Fort: trincea/casamatta/bunker/filo/mine
 

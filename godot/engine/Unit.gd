@@ -26,6 +26,9 @@ var command: int = 0       # solo leader: valore in cerchio
 var move_penalty: int = 0  # solo armi: malus al PM del trasportatore
 var ordnance: bool = false # arma a barra bianca (mortaio/cannone): Targeting Roll
 var min_range: int = 0     # gittata minima (mortai: non possono sparare troppo vicino)
+var smoke_capable: bool = false  ## arma che può tirare fumogeni (O20.2.1)
+var fix_n: int = 2      ## 11.4: si ripara se il numero dell'Esagono Casuale è ≤ fix_n
+var elim_n: int = 2     ## 11.4: è eliminata se il numero è > 10 − elim_n
 var carrier_id: String = "" # solo armi (11.2): id dell'unità che la trasporta ("" = a terra)
 
 # ─── Posizione sulla griglia ─────────────────────────────────────────────────

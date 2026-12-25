@@ -675,7 +675,9 @@
     "range_boxed": true,
     "move_penalty": -2,
     "ordnance": false,
-    "smoke": false
+    "smoke": false,
+    "fix": 4,
+    "elim": 2
    },
    "Light Mortar": {
     "fp": 7,
@@ -685,7 +687,9 @@
     "range_boxed": false,
     "move_penalty": -2,
     "ordnance": true,
-    "smoke": false
+    "smoke": false,
+    "fix": 2,
+    "elim": 2
    },
    "Medium Mortar": {
     "fp": 9,
@@ -695,7 +699,9 @@
     "range_boxed": false,
     "move_penalty": -3,
     "ordnance": true,
-    "smoke": true
+    "smoke": true,
+    "fix": 2,
+    "elim": 2
    },
    "Pack Howitzer": {
     "fp": 10,
@@ -705,7 +711,57 @@
     "range_boxed": false,
     "move_penalty": -3,
     "ordnance": true,
-    "smoke": true
+    "smoke": true,
+    "fix": 2,
+    "elim": 2
+   },
+   "Medium MG": {
+    "fp": 6,
+    "fp_boxed": false,
+    "range": 10,
+    "min_range": 0,
+    "range_boxed": true,
+    "move_penalty": 0,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 4,
+    "elim": 2
+   },
+   "Heavy MG": {
+    "fp": 8,
+    "fp_boxed": false,
+    "range": 12,
+    "min_range": 0,
+    "range_boxed": true,
+    "move_penalty": -2,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 6,
+    "elim": 2
+   },
+   "Flamethrower": {
+    "fp": 11,
+    "fp_boxed": true,
+    "range": 1,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": 0,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 2,
+    "elim": 8
+   },
+   "Satchel Charge": {
+    "fp": 12,
+    "fp_boxed": true,
+    "range": 1,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": 0,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 2,
+    "elim": 2
    }
   },
   "GB": {
@@ -717,7 +773,9 @@
     "range_boxed": true,
     "move_penalty": 0,
     "ordnance": false,
-    "smoke": false
+    "smoke": false,
+    "fix": 2,
+    "elim": 2
    },
    "Heavy MG": {
     "fp": 7,
@@ -727,7 +785,9 @@
     "range_boxed": true,
     "move_penalty": -2,
     "ordnance": false,
-    "smoke": false
+    "smoke": false,
+    "fix": 5,
+    "elim": 2
    },
    "Light Mortar": {
     "fp": 5,
@@ -737,7 +797,9 @@
     "range_boxed": false,
     "move_penalty": -1,
     "ordnance": true,
-    "smoke": true
+    "smoke": true,
+    "fix": 2,
+    "elim": 2
    },
    "Medium Mortar": {
     "fp": 7,
@@ -747,7 +809,33 @@
     "range_boxed": false,
     "move_penalty": -3,
     "ordnance": true,
-    "smoke": true
+    "smoke": true,
+    "fix": 2,
+    "elim": 2
+   },
+   "Flamethrower": {
+    "fp": 11,
+    "fp_boxed": true,
+    "range": 1,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": 0,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 2,
+    "elim": 8
+   },
+   "Satchel Charge": {
+    "fp": 12,
+    "fp_boxed": true,
+    "range": 1,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": 0,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 2,
+    "elim": 2
    }
   },
   "FR": {
@@ -759,7 +847,9 @@
     "range_boxed": true,
     "move_penalty": 0,
     "ordnance": false,
-    "smoke": false
+    "smoke": false,
+    "fix": 2,
+    "elim": 4
    },
    "Heavy MG": {
     "fp": 7,
@@ -769,7 +859,9 @@
     "range_boxed": true,
     "move_penalty": -2,
     "ordnance": false,
-    "smoke": false
+    "smoke": false,
+    "fix": 5,
+    "elim": 3
    },
    "50mm Mortar": {
     "fp": 6,
@@ -779,7 +871,9 @@
     "range_boxed": false,
     "move_penalty": -1,
     "ordnance": true,
-    "smoke": false
+    "smoke": false,
+    "fix": 2,
+    "elim": 4
    },
    "60mm Mortar": {
     "fp": 7,
@@ -789,7 +883,45 @@
     "range_boxed": false,
     "move_penalty": -2,
     "ordnance": true,
-    "smoke": false
+    "smoke": false,
+    "fix": 2,
+    "elim": 2
+   },
+   "Medium Mortar": {
+    "fp": 9,
+    "fp_boxed": false,
+    "range": 16,
+    "min_range": 3,
+    "range_boxed": false,
+    "move_penalty": -3,
+    "ordnance": true,
+    "smoke": true,
+    "fix": 2,
+    "elim": 2
+   },
+   "Flamethrower": {
+    "fp": 11,
+    "fp_boxed": true,
+    "range": 1,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": 0,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 2,
+    "elim": 8
+   },
+   "Satchel Charge": {
+    "fp": 12,
+    "fp_boxed": true,
+    "range": 1,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": 0,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 2,
+    "elim": 2
    }
   },
   "DE": {
@@ -801,7 +933,9 @@
     "range_boxed": true,
     "move_penalty": 0,
     "ordnance": false,
-    "smoke": false
+    "smoke": false,
+    "fix": 2,
+    "elim": 2
    },
    "Heavy MG": {
     "fp": 8,
@@ -811,7 +945,9 @@
     "range_boxed": true,
     "move_penalty": -1,
     "ordnance": false,
-    "smoke": false
+    "smoke": false,
+    "fix": 6,
+    "elim": 2
    },
    "Light Mortar": {
     "fp": 6,
@@ -821,7 +957,9 @@
     "range_boxed": false,
     "move_penalty": -2,
     "ordnance": true,
-    "smoke": false
+    "smoke": false,
+    "fix": 2,
+    "elim": 2
    },
    "IG 18 Gun": {
     "fp": 10,
@@ -831,7 +969,9 @@
     "range_boxed": false,
     "move_penalty": -3,
     "ordnance": true,
-    "smoke": false
+    "smoke": false,
+    "fix": 2,
+    "elim": 2
    },
    "IG 33 Gun": {
     "fp": 12,
@@ -841,7 +981,45 @@
     "range_boxed": false,
     "move_penalty": -4,
     "ordnance": true,
-    "smoke": true
+    "smoke": true,
+    "fix": 2,
+    "elim": 2
+   },
+   "Medium Mortar": {
+    "fp": 9,
+    "fp_boxed": false,
+    "range": 16,
+    "min_range": 3,
+    "range_boxed": false,
+    "move_penalty": -3,
+    "ordnance": true,
+    "smoke": true,
+    "fix": 2,
+    "elim": 2
+   },
+   "Flamethrower": {
+    "fp": 11,
+    "fp_boxed": true,
+    "range": 1,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": 0,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 2,
+    "elim": 8
+   },
+   "Satchel Charge": {
+    "fp": 12,
+    "fp_boxed": true,
+    "range": 1,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": 0,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 2,
+    "elim": 2
    }
   },
   "IT": {
@@ -853,7 +1031,9 @@
     "range_boxed": true,
     "move_penalty": 0,
     "ordnance": false,
-    "smoke": false
+    "smoke": false,
+    "fix": 2,
+    "elim": 4
    },
    "Heavy MG": {
     "fp": 8,
@@ -863,7 +1043,9 @@
     "range_boxed": true,
     "move_penalty": -2,
     "ordnance": false,
-    "smoke": false
+    "smoke": false,
+    "fix": 6,
+    "elim": 4
    },
    "Brixia Mortar": {
     "fp": 4,
@@ -873,7 +1055,9 @@
     "range_boxed": false,
     "move_penalty": -1,
     "ordnance": true,
-    "smoke": false
+    "smoke": false,
+    "fix": 2,
+    "elim": 4
    },
    "Brandt Mortar": {
     "fp": 7,
@@ -883,7 +1067,81 @@
     "range_boxed": false,
     "move_penalty": -2,
     "ordnance": true,
-    "smoke": false
+    "smoke": false,
+    "fix": 2,
+    "elim": 2
+   },
+   "Medium MG": {
+    "fp": 6,
+    "fp_boxed": false,
+    "range": 10,
+    "min_range": 0,
+    "range_boxed": true,
+    "move_penalty": -1,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 4,
+    "elim": 4
+   },
+   "GrW Mortar": {
+    "fp": 6,
+    "fp_boxed": false,
+    "range": 13,
+    "min_range": 2,
+    "range_boxed": false,
+    "move_penalty": -2,
+    "ordnance": true,
+    "smoke": false,
+    "fix": 2,
+    "elim": 3
+   },
+   "Medium Mortar": {
+    "fp": 9,
+    "fp_boxed": false,
+    "range": 16,
+    "min_range": 3,
+    "range_boxed": false,
+    "move_penalty": -3,
+    "ordnance": true,
+    "smoke": true,
+    "fix": 2,
+    "elim": 2
+   },
+   "Mountain Gun": {
+    "fp": 9,
+    "fp_boxed": false,
+    "range": 16,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": -3,
+    "ordnance": true,
+    "smoke": false,
+    "fix": 2,
+    "elim": 4
+   },
+   "Flamethrower": {
+    "fp": 11,
+    "fp_boxed": true,
+    "range": 1,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": 0,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 2,
+    "elim": 8
+   },
+   "Satchel Charge": {
+    "fp": 12,
+    "fp_boxed": true,
+    "range": 1,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": 0,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 2,
+    "elim": 2
    }
   },
   "RU": {
@@ -895,7 +1153,9 @@
     "range_boxed": true,
     "move_penalty": 0,
     "ordnance": false,
-    "smoke": false
+    "smoke": false,
+    "fix": 2,
+    "elim": 4
    },
    "Medium MG": {
     "fp": 6,
@@ -905,7 +1165,9 @@
     "range_boxed": true,
     "move_penalty": -2,
     "ordnance": false,
-    "smoke": false
+    "smoke": false,
+    "fix": 4,
+    "elim": 4
    },
    "Heavy MG": {
     "fp": 8,
@@ -915,7 +1177,9 @@
     "range_boxed": true,
     "move_penalty": -2,
     "ordnance": false,
-    "smoke": false
+    "smoke": false,
+    "fix": 6,
+    "elim": 2
    },
    ".50cal MG": {
     "fp": 9,
@@ -925,7 +1189,9 @@
     "range_boxed": true,
     "move_penalty": -2,
     "ordnance": false,
-    "smoke": false
+    "smoke": false,
+    "fix": 4,
+    "elim": 2
    },
    "Light Mortar": {
     "fp": 6,
@@ -935,7 +1201,9 @@
     "range_boxed": false,
     "move_penalty": -1,
     "ordnance": true,
-    "smoke": false
+    "smoke": false,
+    "fix": 2,
+    "elim": 2
    },
    "Medium Mortar": {
     "fp": 9,
@@ -945,7 +1213,57 @@
     "range_boxed": false,
     "move_penalty": -3,
     "ordnance": true,
-    "smoke": true
+    "smoke": true,
+    "fix": 2,
+    "elim": 2
+   },
+   "Infantry Gun": {
+    "fp": 10,
+    "fp_boxed": false,
+    "range": 16,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": -4,
+    "ordnance": true,
+    "smoke": true,
+    "fix": 2,
+    "elim": 2
+   },
+   "Molotov Cocktail": {
+    "fp": 6,
+    "fp_boxed": true,
+    "range": 1,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": 0,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 2,
+    "elim": 8
+   },
+   "Flamethrower": {
+    "fp": 11,
+    "fp_boxed": true,
+    "range": 1,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": 0,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 2,
+    "elim": 8
+   },
+   "Satchel Charge": {
+    "fp": 12,
+    "fp_boxed": true,
+    "range": 1,
+    "min_range": 0,
+    "range_boxed": false,
+    "move_penalty": 0,
+    "ordnance": false,
+    "smoke": false,
+    "fix": 2,
+    "elim": 2
    }
   }
  }

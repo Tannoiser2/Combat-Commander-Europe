@@ -55,7 +55,7 @@ static func _state_to_dict(s: GameState) -> Dictionary:
 		hexes[key] = {
 			"terrain": h.terrain, "elevation": h.elevation, "objective_id": h.objective_id,
 			"road": h.has_road, "trail": h.has_trail, "railway": h.has_railway,
-			"foxhole": h.has_foxhole, "smoke": h.has_smoke, "fort": h.fortification,
+			"foxhole": h.has_foxhole, "smoke": h.has_smoke, "smoke_v": h.smoke, "fort": h.fortification,
 			"blaze": h.has_blaze,
 		}
 	var sides := []
@@ -124,6 +124,7 @@ static func _state_from_dict(d: Dictionary) -> GameState:
 		h.has_road = bool(hd.get("road", false)); h.has_trail = bool(hd.get("trail", false))
 		h.has_railway = bool(hd.get("railway", false)); h.has_foxhole = bool(hd.get("foxhole", false))
 		h.has_smoke = bool(hd.get("smoke", false))
+		h.smoke = int(hd.get("smoke_v", 0))
 		h.fortification = int(hd.get("fort", 0))
 		h.has_blaze = bool(hd.get("blaze", false))
 		s.hexes[key] = h

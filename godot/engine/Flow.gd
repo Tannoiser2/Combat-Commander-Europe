@@ -43,6 +43,7 @@ var _rng := RandomNumberGenerator.new()
 var _moving_ids: Array = []         ## unità attualmente «attivate a Muovere»
 var _opfire_ids: Array = []         ## unità attivate per il Fuoco di Opportunità in questa Mossa
 var _team_seq: int = 0
+var _cover_zero: bool = false       ## 11.6: l'attacco in corso azzera la copertura (Lanciafiamme, Molotov)
 var setup_zone: Array = []          ## zona di schieramento del giocatore umano (se prevista)
 var manual_setup: bool = false
 
@@ -401,10 +402,15 @@ func roll(f: int, what: String, judge: Callable = Callable(), ctx: Dictionary = 
 		var unhappy: int = judge.call(total) if judge.is_valid() else -1
 		if unhappy != holder:
 			break
+		var okc := 0
+		for da in range(1, 7):
+			for db in range(1, 7):
+				if int(judge.call(da * db if product else da + db)) != holder:
+					okc += 1
 		var ans := await ask(holder, "reroll",
 			"Hai la carta Iniziativa: vuoi far RIPETERE questo tiro (%s: %d)? La carta passa all'avversario." % [what, total],
 			[{ "id": "keep", "label": "Tieni il tiro" }, { "id": "reroll", "label": "Ripeti il tiro (cedi l'Iniziativa)" }],
-			{ "roll": res, "what": what })
+			{ "roll": res, "what": what, "p_ok": okc / 36.0, "stake": float(ctx.get("stake", 1.0)) })
 		if ans.get("id", "keep") != "reroll":
 			break
 		s.initiative_holder = opp(holder)
@@ -464,7 +470,70 @@ func random_hex(f: int) -> Vector2i:
 	var h := Domain.label_to_qr(c.random_hex_label)
 	if not in_map(h):
 		h = Vector2i(clampi(h.x, 0, s.map_cols - 1), clampi(h.y, 0, s.map_rows - 1))
+	_check_broken_weapons(c.random_hex_label)
 	return h
+
+
+## 11.4: a ogni Esagono Casuale il suo NUMERO si confronta con ogni arma guasta:
+## nei valori bassi (campo «Fix») torna efficiente, in quelli alti («Elim») è
+## eliminata, altrimenti resta guasta.
+func _check_broken_weapons(label: String) -> void:
+	var n := int(label.substr(1)) if label.length() >= 2 else 0
+	if n <= 0:
+		return
+	for w in s.units.values().duplicate():
+		if not w.is_weapon() or w.efficient or is_radio(w):
+			continue
+		if n <= w.fix_n:
+			w.efficient = true
+			say("Esagono casuale %s: %s viene [b]riparata[/b]." % [label, w.unit_name], "good", { "unit": w.carrier_id })
+		elif n > 10 - w.elim_n:
+			s.units.erase(w.id)
+			s.graves.append(w)
+			say("Esagono casuale %s: %s, guasta, è [b]eliminata[/b]." % [label, w.unit_name], "bad", { "unit": w.carrier_id })
+
+
+## Tipo di arma speciale (11.6): "flame", "satchel", "molotov" oppure "".
+func special_kind(p: Unit) -> String:
+	if p == null or not p.is_weapon():
+		return ""
+	var n := p.unit_name
+	if n.contains("Flame") or n.contains("Lanciafiamme"):
+		return "flame"
+	if n.contains("Satchel") or n.contains("Carica"):
+		return "satchel"
+	if n.contains("Molotov"):
+		return "molotov"
+	return ""
+
+
+const SMOKE_CUP := [1, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 7, 7, 8, 9, 10]
+
+## Mette un segnalino Fumo pescato a caso (T94); se c'è già fumo resta il valore
+## più alto (8.1.4). Ritorna il valore pescato.
+func place_smoke(h: Vector2i) -> int:
+	var hd: GameState.HexData = s.hex_at(h.x, h.y)
+	if hd == null:
+		return 0
+	var v := int(SMOKE_CUP[_rng.randi_range(0, SMOKE_CUP.size() - 1)])
+	hd.smoke = maxi(HexGrid.smoke_of(hd), v)
+	hd.has_smoke = true
+	return v
+
+
+## Valore «a spanne» di ciò che c'è in gioco in un esagono (per chi decide se
+## spendere la carta Iniziativa).
+func stake_at(h: Vector2i, side: int = -1) -> float:
+	var v := 0.0
+	for m in s.men_at(h.x, h.y):
+		if side == -1 or m.faction == side:
+			v += stake_of(m)
+	return v
+
+
+func stake_of(m: Unit) -> float:
+	var v := 3.0 if m.is_leader() else (1.0 if m.type == Domain.UnitType.TEAM else 2.0)
+	return v * (1.5 if not m.efficient else 1.0)
 
 
 func _sniper(f: int) -> void:
@@ -497,6 +566,8 @@ func _event(f: int) -> void:
 		check_end()
 		return
 	var before := s.units.size()
+	if c.event_name in ["SUPPORTO AEREO", "MACERIE", "SHOCK DA COMBATTIMENTO", "MALFUNZIONAMENTO", "COMMISSARIO", "POLVERE", "INCENDIO"]:
+		_check_broken_weapons(c.random_hex_label)
 	for line in Events.fire(s, c, f):
 		say("   " + String(line), "fate")
 	# Unità create dagli eventi (Eroe, Soldato semplice): dotale del lato rotto.
@@ -693,8 +764,8 @@ func _turn(f: int) -> void:
 				break
 	if over:
 		return
-	_overstack(AX)
-	_overstack(AL)
+	await _overstack(f)
+	await _overstack(opp(f))
 	check_end()
 	await _refill(f)
 
@@ -958,34 +1029,40 @@ func _refill(f: int) -> void:
 			await _process_time()
 
 
-## Sovraccarico (8.2): a fine turno ogni esagono con più di 7 figure perde unità.
+## Sovraccarico (8.2): a fine turno, in ogni esagono con più di 7 figure il
+## proprietario elimina unità a sua scelta finché rientra nel limite; prima può
+## fare una (sola) Divisione gratuita di una Squadra in due Team.
 func _overstack(f: int) -> void:
-	var by_hex := {}
-	for u in men(f):
-		var k := u.hex_key()
-		if not by_hex.has(k):
-			by_hex[k] = []
-		by_hex[k].append(u)
-	for k in by_hex:
-		var stack: Array = by_hex[k]
-		var total := 0
-		for u: Unit in stack:
-			total += u.soldier_icons()
-		while total > 7 and not stack.is_empty():
-			stack.sort_custom(func(a: Unit, b: Unit) -> bool:
-				if a.efficient != b.efficient:
-					return not a.efficient
-				return a.soldier_icons() < b.soldier_icons())
-			var v: Unit = null
+	var seen := {}
+	for u0 in men(f):
+		if seen.has(u0.hex_key()):
+			continue
+		seen[u0.hex_key()] = true
+		var h := u0.pos()
+		var deployed := false
+		while not over:
+			var stack := _side_at(f, h)
+			var total := 0
 			for u: Unit in stack:
-				if u.soldier_icons() >= total - 7:
-					v = u
-					break
-			if v == null:
-				v = stack[stack.size() - 1]
-			stack.erase(v)
-			total -= v.soldier_icons()
-			kill(v, "sovraccarico: più di 7 figure nell'esagono a fine turno")
+				total += u.soldier_icons()
+			if total <= 7:
+				break
+			var opts: Array = []
+			for u: Unit in stack:
+				opts.append({ "id": "kill", "unit": u.id, "icons": u.soldier_icons(), "label": "Elimina %s (%d figure)" % [u.unit_name, u.soldier_icons()] })
+			if not deployed:
+				for u: Unit in stack:
+					if u.type == Domain.UnitType.SQUAD:
+						opts.append({ "id": "split", "split": u.id, "label": "Prima dividi %s in due Team" % u.unit_name })
+			var a := await ask(f, "overstack",
+				"SOVRACCARICO in %s · %d figure, il limite è 7 (ne avanzano %d). Scegli quale tua unità eliminare%s." % [
+					lbl(h), total, total - 7, "" if deployed else ", oppure prima dividi una Squadra in due Team"],
+				opts, { "hex": h, "excess": total - 7 })
+			if a.get("id") == "split":
+				deployed = true
+				_deploy(s.unit_by_id(String(a["split"])))
+			else:
+				kill(s.unit_by_id(String(a.get("unit", stack[0].id))), "sovraccarico: più di 7 figure nell'esagono a fine turno")
 
 
 # ═══ Attivazione (O14.1) ═════════════════════════════════════════════════════
@@ -994,11 +1071,11 @@ func _overstack(f: int) -> void:
 ## attivati, entro il suo raggio di Comando.
 func followers_of(L: Unit) -> Array[Unit]:
 	var out: Array[Unit] = []
-	if not L.is_leader() or L.command <= 0:
+	if not L.is_leader():
 		return out
 	for u in men(L.faction):
 		if u.id != L.id and not u.is_leader() and not u.activated \
-				and HexGrid.distance(L.q, L.r, u.q, u.r) <= L.command:
+				and HexGrid.distance(L.q, L.r, u.q, u.r) <= maxi(L.command, 0):
 			out.append(u)
 	return out
 
@@ -1021,7 +1098,7 @@ func useful(u: Unit, order: int, th: Vector2i = Vector2i(-1, -1)) -> bool:
 		Domain.OrderType.FIRE:
 			for p in pieces_of(u):
 				if th.x >= 0:
-					if not p.ordnance and can_hit(p, th):
+					if _can_opfire(p) and can_hit(p, th):
 						return true
 				elif not targets_of(p).is_empty():
 					return true
@@ -1177,7 +1254,12 @@ func _order_move(f: int) -> void:
 				if sel.has(m.id):
 					stack.append(m)
 					todo.erase(m.id)
-		if await _move_stack(f, stack):
+		var others := false
+		for id3 in todo:
+			var o3: Unit = s.unit_by_id(id3)
+			if o3 != null and useful(o3, Domain.OrderType.MOVE):
+				others = true
+		if await _move_stack(f, stack, not moved_any and not others):
 			moved_any = true
 	_moving_ids.clear()
 	_opfire_ids.clear()
@@ -1185,7 +1267,9 @@ func _order_move(f: int) -> void:
 
 ## Muove un'unità (o un gruppo che resta unito) un esagono alla volta.
 ## Ritorna true se ha attraversato almeno un lato.
-func _move_stack(f: int, stack: Array) -> bool:
+## `must_move` (O14.4): se nessun'altra unità può ancora eseguire l'Ordine,
+## questa deve attraversare almeno un lato di esagono.
+func _move_stack(f: int, stack: Array, must_move: bool = false) -> bool:
 	var spent := 0
 	var moved := false
 	var road_bonus := 0
@@ -1214,6 +1298,17 @@ func _move_stack(f: int, stack: Array) -> bool:
 			for m: Unit in stack:
 				v += GameState.elimination_vp(m) * (2 if s.chit_double_exit else 1)
 			opts.append({ "id": "exit", "label": "Esci dalla mappa (+%d PV)" % v })
+		var can_go := not opts.is_empty()
+		# O21.1.1: passare l'arma a un'unità amica nello stesso esagono costa 1 PM.
+		if left >= 1:
+			for m: Unit in stack:
+				var tw := s.weapon_carried_by(m.id)
+				if tw == null or is_radio(tw):
+					continue
+				for rc in _side_at(f, m.pos()):
+					if rc.id != m.id and s.weapon_carried_by(rc.id) == null:
+						opts.append({ "id": "transfer", "weapon": tw.id, "to": rc.id,
+							"label": "Passa %s a %s (1 PM)" % [tw.unit_name, rc.unit_name] })
 		var sg := find_action(f, "GRANATE FUMOGENE")
 		if sg != null:
 			for m: Unit in stack:
@@ -1230,7 +1325,8 @@ func _move_stack(f: int, stack: Array) -> bool:
 			who = "%s con %s" % [u.unit_name, (stack[1] as Unit).unit_name]
 		elif stack.size() > 2:
 			who = "%s con altre %d unità" % [u.unit_name, stack.size() - 1]
-		opts.append({ "id": "stop", "label": "Ferma qui %s" % who })
+		if not (must_move and not moved and can_go):
+			opts.append({ "id": "stop", "label": "Ferma qui %s" % who })
 		var a := await ask(f, "move", "MOSSA · %s: %d PM rimasti. Tocca un esagono adiacente evidenziato per avanzare di un passo." % [who, maxi(left, 0)],
 			opts, { "unit": u.id, "left": left, "selected": stack.map(func(x: Unit) -> String: return x.id) })
 		match String(a.get("id", "stop")):
@@ -1255,10 +1351,18 @@ func _move_stack(f: int, stack: Array) -> bool:
 				check_end()
 				await _process_time()
 			"exit":
+				var back := await _ask_exit_space(f, who)
 				for m: Unit in stack:
 					if s.units.has(m.id):
-						_exit_unit(f, m)
+						_exit_unit(f, m, back)
 				return true
+			"transfer":
+				var tw2: Unit = s.unit_by_id(String(a["weapon"]))
+				var rc2: Unit = s.unit_by_id(String(a["to"]))
+				if tw2 != null and rc2 != null:
+					tw2.carrier_id = rc2.id
+					spent += 1
+					say("%s passa a %s (1 PM)." % [tw2.unit_name, rc2.unit_name], "move", { "unit": rc2.id, "who": f })
 			"smoke":
 				await _smoke_grenades(f, s.unit_by_id(String(a.get("by", u.id))), hand(f)[int(a["card"])])
 			"assault":
@@ -1268,12 +1372,30 @@ func _move_stack(f: int, stack: Array) -> bool:
 	return moved
 
 
-func _exit_unit(f: int, u: Unit) -> void:
+## 7.2.1: chi esce va su una casella della Traccia del Tempo scelta dal
+## proprietario. Ritorna la casella di rientro (99 = non rientra).
+func _ask_exit_space(f: int, who: String) -> int:
+	var o: Array = []
+	for k in range(1, 4):
+		var sp := s.time_marker + k
+		if sp <= 12:
+			o.append({ "id": "space", "space": sp, "label": "Rientra al Tempo %d" % sp })
+	o.append({ "id": "space", "space": 99, "label": "Non rientra più" })
+	if o.size() == 1:
+		return 99
+	var a := await ask(f, "exit_space", "USCITA · %s lascia la mappa e incassa i PV. Scegli su quale casella del Tempo aspetta di rientrare come rinforzo." % who, o, {})
+	return int(a.get("space", s.time_marker + 1))
+
+
+func _exit_unit(f: int, u: Unit, back_space: int = -1) -> void:
 	var from := u.pos()
 	var nm := u.unit_name
 	var v := s.exit_unit_for_vp(u.id)
+	if back_space >= 0 and not s.exited_units.is_empty():
+		s.exited_units[s.exited_units.size() - 1]["space"] = back_space
 	_moving_ids.erase(u.id)
-	say("%s esce dalla mappa: +%d PV ai %s. Rientrerà come rinforzo." % [nm, v, side_name(f)], "vp", { "hex": from, "who": f })
+	say("%s esce dalla mappa: +%d PV ai %s. %s" % [nm, v, side_name(f),
+		"Non rientrerà." if back_space == 99 else "Rientrerà come rinforzo."], "vp", { "hex": from, "who": f })
 	update_objectives()
 	if s.men_of(f).is_empty():
 		_finish_on_points("L'ultima unità dei %s ha lasciato la mappa." % side_name(f))
@@ -1292,8 +1414,8 @@ func _smoke_grenades(f: int, u: Unit, c: Card) -> void:
 	if a.get("id") != "hex":
 		return
 	_discard_from_hand(f, c)
-	s.hex_at(a["hex"].x, a["hex"].y).has_smoke = true
-	say("%s lancia Granate Fumogene in %s." % [u.unit_name, lbl(a["hex"])], "order", { "hex": a["hex"], "fx": "smoke", "who": f })
+	var sv := place_smoke(a["hex"])
+	say("%s lancia Granate Fumogene in %s: Fumo %d." % [u.unit_name, lbl(a["hex"]), sv], "order", { "hex": a["hex"], "fx": "smoke", "who": f })
 
 
 func _assault_pieces(u: Unit) -> Array[Unit]:
@@ -1328,7 +1450,7 @@ func _mines_on(u: Unit, from: Vector2i, to: Vector2i) -> void:
 
 func _mine_attack(u: Unit, h: Vector2i) -> void:
 	var own := u.faction
-	var atk := await roll(opp(own), "l'attacco delle Mine in %s" % lbl(h), func(t: int) -> int: return own if t >= 8 else -1)
+	var atk := await roll(opp(own), "l'attacco delle Mine in %s" % lbl(h), func(t: int) -> int: return own if t >= 8 else -1, { "stake": stake_of(u) })
 	if not s.units.has(u.id):
 		return
 	var total: int = 6 + int(atk["sum"])
@@ -1410,9 +1532,15 @@ func _opfire_ready(d: int, h: Vector2i) -> Array[Unit]:
 		if u == null or u.faction != d:
 			continue
 		for p in pieces_of(u):
-			if not p.ordnance and can_hit(p, h):
+			if _can_opfire(p) and can_hit(p, h):
 				out.append(p)
 	return out
+
+
+## A33.3 e 11.6: niente Fuoco di Opportunità per le armi a tiro curvo né per
+## Lanciafiamme, Cariche esplosive e Molotov.
+func _can_opfire(p: Unit) -> bool:
+	return not p.ordnance and special_kind(p) == ""
 
 
 # ═══ FUOCO (O20) ═════════════════════════════════════════════════════════════
@@ -1585,7 +1713,8 @@ func _fire_once(f: int, pool: Array, th: Vector2i, opts: Dictionary) -> Array:
 		for p: Unit in pool:
 			for t in targets_of(p):
 				hexes[t] = true
-		if hexes.is_empty():
+		var smokers: Array = pool.filter(func(p: Unit) -> bool: return p.ordnance and p.smoke_capable and not opts.has("no_smoke"))
+		if hexes.is_empty() and smokers.is_empty():
 			return []
 		var o: Array = []
 		for t: Vector2i in hexes.keys():
@@ -1602,9 +1731,14 @@ func _fire_once(f: int, pool: Array, th: Vector2i, opts: Dictionary) -> Array:
 						ofp = maxi(ofp, p.fp)
 			o.append({ "id": "hex", "hex": t, "fp": ofp,
 				"label": "%s — %s, copertura %+d" % [lbl(t), ("FP %d" % group_fp(grp, t)) if not grp.is_empty() else "solo armi a tiro curvo", cov] })
-		if opts.get("can_end", false):
+		for p: Unit in smokers:
+			o.append({ "id": "smoke_round", "piece": p.id, "label": "Tiro FUMOGENO con %s" % p.unit_name })
+		if opts.get("can_end", false) or hexes.is_empty():
 			o.append({ "id": "end", "label": "Termina il Fuoco" })
 		var a := await ask(f, "fire_target", "FUOCO · scegli l'esagono BERSAGLIO fra quelli evidenziati in rosso.", o, {})
+		if a.get("id") == "smoke_round":
+			var sp: Unit = s.unit_by_id(String(a["piece"]))
+			return [sp] if await _smoke_round(f, sp) else []
 		if a.get("id") != "hex":
 			return []
 		h = a["hex"]
@@ -1615,6 +1749,41 @@ func _fire_once(f: int, pool: Array, th: Vector2i, opts: Dictionary) -> Array:
 	return grp2
 
 
+## O20.2.1: un'arma a tiro curvo con la scritta «Smoke» può mettere Fumo in un
+## qualsiasi esagono a tiro e in vista, se colpisce. Ritorna false se si rinuncia.
+func _smoke_round(f: int, p: Unit) -> bool:
+	var o: Array = []
+	var rng_max := Rules.range_with_command(s, p)
+	for q in s.map_cols:
+		for r in s.map_rows:
+			var dd := HexGrid.distance(p.q, p.r, q, r)
+			if dd < maxi(1, p.min_range) or dd > rng_max or not HexGrid.has_los(p.q, p.r, q, r, s):
+				continue
+			var hd: GameState.HexData = s.hex_at(q, r)
+			if hd == null or hd.has_blaze:
+				continue
+			o.append({ "id": "hex", "hex": Vector2i(q, r), "label": lbl(Vector2i(q, r)) })
+	if o.is_empty():
+		return false
+	o.append({ "id": "no", "label": "Annulla" })
+	var a := await ask(f, "smoke_target", "TIRO FUMOGENO · %s: tocca l'esagono (a tiro e in vista) dove mettere il Fumo. Prima deve colpire." % p.unit_name, o, { "unit": p.carrier_id })
+	if a.get("id") != "hex":
+		return false
+	var h: Vector2i = a["hex"]
+	var need := HexGrid.distance(p.q, p.r, h.x, h.y) + hindrance(p, h)
+	say("%s tira un fumogeno su %s." % [p.unit_name, lbl(h)], "fire", { "from": p.pos(), "to": h, "who": f, "fx": "fire" })
+	var tr := await roll(f, "colpire %s col fumogeno (serve più di %d)" % [lbl(h), need],
+		func(t: int) -> int: return f if t <= need else -1, { "product": true, "stake": 1.0 })
+	if over:
+		return true
+	if int(tr["sum"]) <= need:
+		say("%s manca il bersaglio." % p.unit_name, "miss")
+	else:
+		var sv := place_smoke(h)
+		say("Fumo %d in %s." % [sv, lbl(h)], "order", { "hex": h, "fx": "smoke", "who": f })
+	return true
+
+
 func _order_fire(f: int) -> void:
 	var group := await _choose_activation(f, Domain.OrderType.FIRE)
 	var pool: Array = []
@@ -1622,7 +1791,7 @@ func _order_fire(f: int) -> void:
 		pool.append_array(pieces_of(u))
 	var first := true
 	while not over:
-		pool = pool.filter(func(p: Unit) -> bool: return s.units.has(p.id) and not targets_of(p).is_empty())
+		pool = pool.filter(func(p: Unit) -> bool: return s.units.has(p.id) and (not targets_of(p).is_empty() or (p.ordnance and p.smoke_capable)))
 		if pool.is_empty():
 			break
 		var used := await _fire_once(f, pool, Vector2i(-1, -1), { "can_end": not first })
@@ -1702,7 +1871,7 @@ func _fire_attack(f: int, pieces: Array, h: Vector2i, opts: Dictionary) -> void:
 		var hind := hindrance(lead, h)
 		var need := dist + hind
 		var tr := await roll(f, "colpire il bersaglio (serve più di %d)" % need,
-			func(t: int) -> int: return f if t <= need else d, { "product": true })
+			func(t: int) -> int: return f if t <= need else d, { "product": true, "stake": stake_at(h, d) * 0.6 })
 		if over:
 			return
 		if int(tr["sum"]) <= need:
@@ -1742,10 +1911,24 @@ func _fire_attack(f: int, pieces: Array, h: Vector2i, opts: Dictionary) -> void:
 		return
 	var weapons: Array = pieces.filter(func(p: Unit) -> bool: return p.is_weapon())
 	var ar := await roll(f, "l'attacco (FP %d)" % (fp + bonus),
-		func(t: int) -> int: return d if t >= 9 else (f if t <= 5 else -1), { "fire_weapons": weapons })
+		func(t: int) -> int: return d if t >= 9 else (f if t <= 5 else -1), { "fire_weapons": weapons, "stake": stake_at(h, d) * 0.7 })
 	if over:
 		return
 	var total: int = fp + bonus + int(ar["sum"])
+	# 11.6: Carica esplosiva e Molotov si usano una volta sola.
+	for w: Unit in weapons:
+		if special_kind(w) in ["satchel", "molotov"] and s.units.has(w.id):
+			s.units.erase(w.id)
+			say("%s è usata: si toglie dal gioco." % w.unit_name, "")
+	# T99: raffiche sugli alberi — +2 a mortai e artiglieria contro un Bosco.
+	if lead.is_weapon() and lead.unit_class == Domain.UnitClass.MORTAR and s.hex_at(h.x, h.y).terrain == Domain.TerrainType.WOODS:
+		total += 2
+		say("Colpi fra gli alberi: +2 all'attacco del mortaio contro il Bosco.", "fire")
+	# 11.6: Lanciafiamme e Molotov azzerano la copertura del bersaglio.
+	_cover_zero = false
+	for w: Unit in weapons:
+		if special_kind(w) in ["flame", "molotov"]:
+			_cover_zero = true
 	if sustained and int(ar["a"]) == int(ar["b"]):
 		for w: Unit in weapons:
 			if w.unit_class == Domain.UnitClass.MG or w.unit_class == Domain.UnitClass.MORTAR:
@@ -1755,6 +1938,7 @@ func _fire_attack(f: int, pieces: Array, h: Vector2i, opts: Dictionary) -> void:
 	total = await _defense_actions(d, hexes, total, lead.ordnance)
 	for hx: Vector2i in hexes:
 		await _defend_hex(f, d, hx, total, lead.ordnance, opts.get("opfire", false))
+	_cover_zero = false
 	update_objectives()
 	check_end()
 
@@ -1767,11 +1951,11 @@ func _defend_hex(f: int, d: int, hx: Vector2i, total: int, vs_ord: bool, vs_move
 		if over or not s.units.has(t.id):
 			continue
 		var own := t.faction
-		var cover := Rules.cover_at(s, hx.x, hx.y, vs_ord)
+		var cover := 0 if _cover_zero else Rules.cover_at(s, hx.x, hx.y, vs_ord)
 		var m := morale_of(t) + cover
 		var moving: bool = vs_movers and _moving_ids.has(t.id)
 		var dr := await roll(own, "la difesa di %s (Morale %d, copertura %+d)" % [t.unit_name, m - cover, cover],
-			func(x: int) -> int: return own if m + x <= total else opp(own))
+			func(x: int) -> int: return own if m + x <= total else opp(own), { "stake": stake_of(t) })
 		if over or not s.units.has(t.id):
 			continue
 		var dt: int = m + int(dr["sum"])
@@ -1794,7 +1978,7 @@ func _defense_actions(d: int, hexes: Array, total: int, vs_ord: bool) -> int:
 		var o: Array = []
 		var cov := 0
 		for hx: Vector2i in hexes:
-			cov = maxi(cov, Rules.cover_at(s, hx.x, hx.y, vs_ord))
+			cov = maxi(cov, 0 if _cover_zero else Rules.cover_at(s, hx.x, hx.y, vs_ord))
 		var c1 := find_action(d, "MIMETIZZAZIONE")
 		if c1 != null and cov > 0:
 			o.append({ "id": "conceal", "card": hand(d).find(c1), "label": "Azione: Mimetizzazione (−%d all'attacco)" % cov })
@@ -1874,7 +2058,14 @@ func _order_advance(f: int) -> void:
 				o2.append({ "id": "hex", "hex": nb, "label": "%s%s" % [lbl(nb), " — CORPO A CORPO" if enemy_in(nb, f) else ""] })
 		if at_edge(opp(f), u2.pos()):
 			o2.append({ "id": "exit", "label": "Esci dalla mappa (+PV)" })
-		o2.append({ "id": "stay", "label": "%s resta ferma" % u2.unit_name })
+		var others := false
+		for id3 in todo:
+			var o3: Unit = s.unit_by_id(id3)
+			if o3 != null and useful(o3, Domain.OrderType.ADVANCE):
+				others = true
+		# O14.4: almeno un'unità attivata deve eseguire l'Ordine.
+		if any or others or o2.is_empty():
+			o2.append({ "id": "stay", "label": "%s resta ferma" % u2.unit_name })
 		var b := await ask(f, "advance", "AVANZATA · %s: tocca l'esagono adiacente in cui avanzare." % u2.unit_name, o2, { "unit": u2.id })
 		match String(b.get("id", "stay")):
 			"hex":
@@ -1889,7 +2080,7 @@ func _order_advance(f: int) -> void:
 					await _react_to_entry(f, [u2], to, "advance")
 				check_end()
 			"exit":
-				_exit_unit(f, u2)
+				_exit_unit(f, u2, await _ask_exit_space(f, u2.unit_name))
 				any = true
 
 
@@ -1920,7 +2111,8 @@ func _melee_fp(f: int, h: Vector2i) -> int:
 	var t := 0
 	for u in s.men_at(h.x, h.y):
 		if u.faction == f:
-			t += u.fp + (1 if u.fp_boxed else 0)
+			# O16.4.1: FP CORRENTE (Comando, soppressione, Filo) + 1 se riquadrato.
+			t += maxi(0, Rules.fp_with_command(s, u)) + (1 if u.fp_boxed else 0)
 	return t
 
 
@@ -1961,13 +2153,13 @@ func _melee(active: int, h: Vector2i) -> void:
 	var afp := _melee_fp(active, h)
 	var bunker := s.hex_at(h.x, h.y).fortification in [Domain.Fort.BUNKER, Domain.Fort.PILLBOX]
 	var ri := await roll(inactive, "il corpo a corpo dei %s (forza %d)" % [side_name(inactive), ifp],
-		func(t: int) -> int: return inactive if t <= 5 else (active if t >= 9 else -1))
+		func(t: int) -> int: return inactive if t <= 5 else (active if t >= 9 else -1), { "stake": stake_at(h) })
 	if over:
 		return
 	var itot: int = _melee_fp(inactive, h) + int(ri["sum"])
 	var abase := _melee_fp(active, h)
 	var ra := await roll(active, "il corpo a corpo dei %s (forza %d, da battere %d)" % [side_name(active), abase, itot],
-		func(t: int) -> int: return active if abase + t <= itot else inactive)
+		func(t: int) -> int: return active if abase + t <= itot else inactive, { "stake": stake_at(h) })
 	if over:
 		return
 	var atot: int = _melee_fp(active, h) + int(ra["sum"])
@@ -2016,7 +2208,7 @@ func _order_recover(f: int) -> void:
 			continue
 		var m := _rally_morale(u)
 		var r := await roll(f, "il recupero di %s (serve meno di %d)" % [u.unit_name, m],
-			func(t: int) -> int: return f if t >= m else opp(f))
+			func(t: int) -> int: return f if t >= m else opp(f), { "stake": stake_of(u) * 0.6 })
 		if over or not s.units.has(u.id):
 			continue
 		if int(r["sum"]) < m:
@@ -2056,7 +2248,7 @@ func _order_rout(f: int) -> void:
 			continue
 		var m := _rally_morale(u)
 		var r := await roll(f, "la ritirata di %s (Morale %d)" % [u.unit_name, m],
-			func(t: int) -> int: return p if t >= m else opp(p))
+			func(t: int) -> int: return p if t >= m else opp(p), { "stake": stake_of(u) * 0.5 })
 		if over or not s.units.has(u.id):
 			continue
 		var t: int = int(r["sum"])
@@ -2158,7 +2350,7 @@ func _order_artillery(f: int) -> void:
 	var need := dist + hind
 	say("%s chiama l'artiglieria su %s." % [L.unit_name, lbl(th)], "fire", { "from": L.pos(), "to": th, "who": f })
 	var tr := await roll(f, "la precisione dell'artiglieria (serve più di %d)" % need,
-		func(t: int) -> int: return f if t <= need else opp(f), { "product": true })
+		func(t: int) -> int: return f if t <= need else opp(f), { "product": true, "stake": 2.5 })
 	if over:
 		return
 	var accurate: bool = int(tr["sum"]) > need
@@ -2177,7 +2369,10 @@ func _order_artillery(f: int) -> void:
 			blast.append(nb)
 	s.last_impact_hexes = blast
 	if smoke:
-		Combat.resolve_smoke_barrage(s, c.x, c.y)
+		for hx: Vector2i in blast:
+			var hs: GameState.HexData = s.hex_at(hx.x, hx.y)
+			if hs != null and not hs.has_blaze:
+				place_smoke(hx)
 		say("Cortina fumogena su %s e dintorni." % lbl(c), "order", { "hex": c, "fx": "smoke" })
 		await _process_time()
 		return
@@ -2189,14 +2384,24 @@ func _order_artillery(f: int) -> void:
 		var has_fort := hd != null and (hd.has_foxhole or hd.fortification != Domain.Fort.NONE)
 		if s.men_at(hx.x, hx.y).is_empty() and not has_fort:
 			continue
-		var ir := await roll(f, "l'impatto in %s (FP %d)" % [lbl(hx), fp], Callable(), {})
+		var foes_here := not _side_at(opp(f), hx).is_empty()
+		var mine_here := not _side_at(f, hx).is_empty()
+		var ir := await roll(f, "l'impatto in %s (FP %d)" % [lbl(hx), fp],
+			func(t: int) -> int:
+				if foes_here and not mine_here:
+					return opp(f) if t >= 9 else (f if t <= 5 else -1)
+				if mine_here and not foes_here:
+					return f if t >= 8 else -1
+				return -1,
+			{ "stake": stake_at(hx) * 0.7 })
 		if over:
 			return
+		var woods := 2 if (hd != null and hd.terrain == Domain.TerrainType.WOODS) else 0
 		if has_fort and int(ir["sum"]) == Rules.artillery_fort_vulnerability(fp):
 			hd.has_foxhole = false
 			hd.fortification = Domain.Fort.NONE
 			say("La fortificazione in %s è distrutta." % lbl(hx), "bad", { "hex": hx })
-		await _defend_hex(f, opp(f), hx, fp + int(ir["sum"]), true, false, true)
+		await _defend_hex(f, opp(f), hx, fp + int(ir["sum"]) + woods, true, false, true)
 	update_objectives()
 	check_end()
 
@@ -2242,13 +2447,23 @@ func _advance_time(f: int) -> void:
 		say("La partita continua.", "time")
 	if s.defender_faction == AX or s.defender_faction == AL:
 		add_vp(s.defender_faction, 1, "il Difensore guadagna 1 PV a ogni Tempo")
-	for key in s.hexes:
-		var hd: GameState.HexData = s.hexes[key]
-		if hd.has_smoke:
-			hd.has_smoke = false
-			say("Tempo: un segnalino Fumo viene rimosso.", "time")
-			break
-	_reinforcements()
+	# Passo 4: chi ha innescato il Tempo toglie UN Fumo a sua scelta.
+	var so: Array = []
+	for q in s.map_cols:
+		for r in s.map_rows:
+			var hd: GameState.HexData = s.hex_at(q, r)
+			if hd != null and hd.has_smoke:
+				so.append({ "id": "hex", "hex": Vector2i(q, r), "label": "Togli il Fumo %d in %s" % [HexGrid.smoke_of(hd), lbl(Vector2i(q, r))] })
+	if not so.is_empty():
+		var sh: Vector2i = so[0]["hex"]
+		if so.size() > 1:
+			var sa := await ask(f, "smoke_remove", "TEMPO · devi togliere UN segnalino Fumo dalla mappa: tocca quale.", so, {})
+			sh = sa.get("hex", sh)
+		var shd: GameState.HexData = s.hex_at(sh.x, sh.y)
+		shd.has_smoke = false
+		shd.smoke = 0
+		say("Tempo: i %s tolgono il Fumo in %s." % [side_name(f), lbl(sh)], "time", { "hex": sh })
+	await _reinforcements()
 	# Passo 6: entrambi possono giocare Trincerarsi (A32), prima chi non ha innescato.
 	for side: int in [opp(f), f]:
 		while not over:
@@ -2290,7 +2505,29 @@ func _edge_hex(f: int, need_icons: int) -> Vector2i:
 	return best
 
 
+## Passo 5 del Tempo: il proprietario piazza ogni rinforzo in un esagono del
+## proprio bordo (prima il giocatore non attivo).
+func _place_arrival(u: Unit) -> void:
+	var o: Array = []
+	for h: Vector2i in edge_hexes(u.faction):
+		var hd: GameState.HexData = s.hex_at(h.x, h.y)
+		if hd == null or hd.has_blaze or int(Domain.TERRAIN_MOVE_COST.get(hd.terrain, 1)) >= 99 or enemy_in(h, u.faction):
+			continue
+		var n := 0
+		for m in _side_at(u.faction, h):
+			if m.id != u.id:
+				n += m.soldier_icons()
+		if n + u.soldier_icons() <= 7:
+			o.append({ "id": "hex", "hex": h, "label": lbl(h) })
+	if o.size() < 2 or over:
+		return
+	var a := await ask(u.faction, "place_unit", "RINFORZI · %s: tocca l'esagono del tuo bordo in cui entra." % u.unit_name, o, { "unit": u.id })
+	var h2: Vector2i = a.get("hex", u.pos())
+	s.set_unit_pos(u, h2.x, h2.y)
+
+
 func _reinforcements() -> void:
+	var arrivals: Array = []
 	var waiting: Array = []
 	for grp in s.reinforcements:
 		if int(grp.get("space", 99)) > s.time_marker:
@@ -2307,9 +2544,10 @@ func _reinforcements() -> void:
 				var u := UnitChart.build_unit(id, f, String(fo.get("tipo", "")), pos.x, pos.y, nat)
 				s.units[id] = u
 				UnitChart.apply_broken_side(u, UnitChart.nation_code(nation(f)))
+				if u.is_man():
+					arrivals.append(u)
 				n += 1
 		if n > 0:
-			_assign_carriers()
 			say("Rinforzi per i %s: %d unità entrano dal loro bordo." % [side_name(f), n], "good", { "who": f })
 	s.reinforcements = waiting
 	var out: Array = []
@@ -2329,8 +2567,18 @@ func _reinforcements() -> void:
 			w.r = pos.y
 			w.carrier_id = u.id
 			s.units[w.id] = w
+		arrivals.append(u)
 		say("%s rientra dal proprio bordo come rinforzo." % u.unit_name, "good", { "unit": u.id })
 	s.exited_units = out
+	for side: int in [opp(s.active_faction), s.active_faction]:
+		for u: Unit in arrivals:
+			if u.faction == side and s.units.has(u.id) and not over:
+				await _place_arrival(u)
+	if not arrivals.is_empty():
+		_refit_weapons(AX)
+		_refit_weapons(AL)
+		_assign_carriers()
+		update_objectives()
 
 
 # ═══ Eventi gestiti qui (gli altri restano in Events.gd) ═════════════════════
@@ -2498,8 +2746,8 @@ func _event_native(c: Card, f: int) -> bool:
 			if a8.get("id") != "hex":
 				return true
 			var h8: Vector2i = a8["hex"]
-			s.hex_at(h8.x, h8.y).has_smoke = true
-			say("   Fosforo bianco in %s." % lbl(h8), "fate", { "hex": h8, "fx": "smoke" })
+			var sv8 := place_smoke(h8)
+			say("   Fosforo bianco in %s: Fumo %d." % [lbl(h8), sv8], "fate", { "hex": h8, "fx": "smoke" })
 			for side: int in [opp(f), f]:
 				var here := _side_at(side, h8)
 				if here.is_empty():
