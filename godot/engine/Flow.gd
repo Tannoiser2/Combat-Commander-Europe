@@ -37,6 +37,16 @@ var orders_done: int = 0
 var gave_order: bool = false
 var turn_count: int = 1
 
+## Contesto dell'Ordine in corso, per le viste: quale Ordine, chi è stato attivato
+## (e da quale comandante), chi ha già eseguito, chi sta agendo adesso.
+var cur_order: int = -1
+var cur_side: int = -1
+var cur_leader: String = ""
+var cur_group: Array = []
+var cur_done: Array = []
+var cur_unit: String = ""
+var op_group: Array = []            ## unità attivate per il Fuoco di Opportunità in questa Mossa
+
 var _answer: Dictionary = {}
 var _pending_time: Array = []       ## lati che hanno innescato un avanzamento del Tempo
 var _rng := RandomNumberGenerator.new()
@@ -44,6 +54,7 @@ var _moving_ids: Array = []         ## unità attualmente «attivate a Muovere»
 var _opfire_ids: Array = []         ## unità attivate per il Fuoco di Opportunità in questa Mossa
 var _team_seq: int = 0
 var _cover_zero: bool = false       ## 11.6: l'attacco in corso azzera la copertura (Lanciafiamme, Molotov)
+var _fire_from := Vector2i(-1, -1)  ## da dove parte il fuoco diretto in corso (per Muri e Siepi)
 var setup_zone: Array = []          ## zona di schieramento del giocatore umano (se prevista)
 var manual_setup: bool = false
 
@@ -184,7 +195,10 @@ func answer(index: int) -> void:
 func ask(who: int, kind: String, title: String, options: Array, extra: Dictionary = {}) -> Dictionary:
 	if over:
 		await _never
-	pending = { "who": who, "kind": kind, "title": title, "options": options }
+	for o in options:
+		if o.has("label"):
+			o["label"] = Glossario.vista(String(o["label"]))
+	pending = { "who": who, "kind": kind, "title": Glossario.vista(title), "options": options }
 	pending.merge(extra)
 	await _answered
 	if over:
@@ -267,6 +281,7 @@ func _shuffle(arr: Array) -> void:
 ## Accoda un evento di cronaca. `kind` colora la riga; `data` porta i dettagli
 ## utili alle animazioni (es. from/to di un fuoco).
 func say(text: String, kind: String = "", data: Dictionary = {}) -> void:
+	text = Glossario.vista(text)
 	var ev := { "text": text, "kind": kind }
 	ev.merge(data)
 	events.append(ev)
@@ -583,7 +598,7 @@ func _event(f: int) -> void:
 ## Morale corrente ai fini di un tiro di difesa / recupero / rotta: lato
 ## corrente + Comando del leader nello stesso esagono − soppressione − filo.
 func morale_of(u: Unit) -> int:
-	return u.morale + Rules.unit_command_bonus(s, u) - (1 if u.suppressed else 0) - Rules.wire_penalty(s, u)
+	return u.morale + Rules.unit_command_bonus(s, u) - (1 if u.suppressed else 0) - Rules.wire_penalty(s, u) + (1 if u.veteran else 0)
 
 
 ## L'unità «si rompe» (3.2): efficiente → rotta; già rotta → eliminata.
@@ -804,6 +819,13 @@ func order_block(f: int, c: Card) -> String:
 func _play_order(f: int, c: Card) -> void:
 	_discard_from_hand(f, c)
 	say("[b]%s: ordine di %s[/b]" % [side_name(f), String(Domain.ORDER_LABELS.get(c.order, "?")).to_upper()], "order", { "card": c, "who": f })
+	cur_order = c.order
+	cur_side = f
+	cur_leader = ""
+	cur_group = []
+	cur_done = []
+	cur_unit = ""
+	op_group = []
 	match c.order:
 		Domain.OrderType.MOVE: await _order_move(f)
 		Domain.OrderType.FIRE: await _order_fire(f)
@@ -815,6 +837,15 @@ func _play_order(f: int, c: Card) -> void:
 	if over:
 		return
 	await _melees(f)
+	for hu in s.units.values():
+		if hu.hero:
+			hu.activated = false   # E58.1: un Eroe può essere attivato più volte nel turno
+	cur_order = -1
+	cur_group = []
+	cur_done = []
+	cur_unit = ""
+	cur_leader = ""
+	op_group = []
 	update_objectives()
 	check_end()
 	await _process_time()
@@ -1170,6 +1201,12 @@ func _choose_activation(f: int, order: int, th: Vector2i = Vector2i(-1, -1)) -> 
 	for u in group:
 		u.activated = true
 		names.append(u.unit_name)
+		if th.x >= 0:
+			op_group.append(u.id)
+		else:
+			cur_group.append(u.id)
+	if th.x < 0 and lead.is_leader() and group.size() > 1:
+		cur_leader = lead.id
 	say("Attivati: %s." % ", ".join(names), "order", { "units": group.map(func(x: Unit) -> String: return x.id), "who": f })
 	return group
 
@@ -1259,8 +1296,12 @@ func _order_move(f: int) -> void:
 			var o3: Unit = s.unit_by_id(id3)
 			if o3 != null and useful(o3, Domain.OrderType.MOVE):
 				others = true
+		cur_unit = u2.id
+		var ids_now: Array = stack.map(func(x: Unit) -> String: return x.id)
 		if await _move_stack(f, stack, not moved_any and not others):
 			moved_any = true
+		cur_done.append_array(ids_now)
+		cur_unit = ""
 	_moving_ids.clear()
 	_opfire_ids.clear()
 
@@ -1800,6 +1841,13 @@ func _order_fire(f: int) -> void:
 		for p in used:
 			pool.erase(p)
 		first = false
+		for u in group:
+			var still := false
+			for p2: Unit in pool:
+				if p2.id == u.id or p2.carrier_id == u.id:
+					still = true
+			if not still and not cur_done.has(u.id):
+				cur_done.append(u.id)
 
 
 func _fire_mods(f: int, pieces: Array, hexes: Array, opts: Dictionary) -> Array:
@@ -1929,6 +1977,7 @@ func _fire_attack(f: int, pieces: Array, h: Vector2i, opts: Dictionary) -> void:
 	for w: Unit in weapons:
 		if special_kind(w) in ["flame", "molotov"]:
 			_cover_zero = true
+	_fire_from = Vector2i(-1, -1) if lead.ordnance else from
 	if sustained and int(ar["a"]) == int(ar["b"]):
 		for w: Unit in weapons:
 			if w.unit_class == Domain.UnitClass.MG or w.unit_class == Domain.UnitClass.MORTAR:
@@ -1939,8 +1988,24 @@ func _fire_attack(f: int, pieces: Array, h: Vector2i, opts: Dictionary) -> void:
 	for hx: Vector2i in hexes:
 		await _defend_hex(f, d, hx, total, lead.ordnance, opts.get("opfire", false))
 	_cover_zero = false
+	_fire_from = Vector2i(-1, -1)
 	update_objectives()
 	check_end()
+
+
+## Copertura dell'esagono contro l'attacco in corso (T78.3): la migliore fra
+## quella dell'esagono e, per il fuoco diretto che entra attraverso un Muro (2) o
+## una Siepe (1), quella del lato attraversato. Non vale contro mortai e artiglieria.
+func cover_vs(hx: Vector2i, vs_ord: bool) -> int:
+	var cov := Rules.cover_at(s, hx.x, hx.y, vs_ord)
+	if vs_ord or _fire_from.x < 0 or _fire_from == hx:
+		return cov
+	var path := HexGrid.line(_fire_from.x, _fire_from.y, hx.x, hx.y)
+	if path.size() >= 2:
+		match s.side_feature_between(path[path.size() - 2], hx):
+			Domain.HexsideFeature.WALL: cov = maxi(cov, 2)
+			Domain.HexsideFeature.HEDGE, Domain.HexsideFeature.BOCAGE: cov = maxi(cov, 1)
+	return cov
 
 
 ## Tiri di difesa (O20.3.4) di tutte le unità del lato `d` nell'esagono.
@@ -1951,7 +2016,7 @@ func _defend_hex(f: int, d: int, hx: Vector2i, total: int, vs_ord: bool, vs_move
 		if over or not s.units.has(t.id):
 			continue
 		var own := t.faction
-		var cover := 0 if _cover_zero else Rules.cover_at(s, hx.x, hx.y, vs_ord)
+		var cover := 0 if _cover_zero else cover_vs(hx, vs_ord)
 		var m := morale_of(t) + cover
 		var moving: bool = vs_movers and _moving_ids.has(t.id)
 		var dr := await roll(own, "la difesa di %s (Morale %d, copertura %+d)" % [t.unit_name, m - cover, cover],
@@ -1978,7 +2043,7 @@ func _defense_actions(d: int, hexes: Array, total: int, vs_ord: bool) -> int:
 		var o: Array = []
 		var cov := 0
 		for hx: Vector2i in hexes:
-			cov = maxi(cov, 0 if _cover_zero else Rules.cover_at(s, hx.x, hx.y, vs_ord))
+			cov = maxi(cov, 0 if _cover_zero else cover_vs(hx, vs_ord))
 		var c1 := find_action(d, "MIMETIZZAZIONE")
 		if c1 != null and cov > 0:
 			o.append({ "id": "conceal", "card": hand(d).find(c1), "label": "Azione: Mimetizzazione (−%d all'attacco)" % cov })
@@ -2052,6 +2117,8 @@ func _order_advance(f: int) -> void:
 				break
 			u2 = s.unit_by_id(String(a["unit"]))
 		todo.erase(u2.id)
+		cur_unit = u2.id
+		cur_done.append(u2.id)
 		var o2: Array = []
 		for nb in HexGrid.neighbors(u2.q, u2.r):
 			if can_advance(u2, nb):
@@ -2760,6 +2827,429 @@ func _event_native(c: Card, f: int) -> bool:
 					var a9 := await ask(side, "ambush_victim", "FOSFORO BIANCO in %s · scegli quale tua unità si rompe." % lbl(h8), o9, { "hex": h8 })
 					victim = s.unit_by_id(String(a9.get("unit", victim.id)))
 				await hit(victim, "Fosforo bianco")
+			return true
+	return await _event_more(c, f)
+
+
+## ── Eventi rifatti nella v0.52 (prima erano approssimati o senza effetto) ──
+
+## Scelta generica legata a un Evento. Ogni opzione porta un «score» (quanto
+## conviene a chi sceglie): l'IA prende la più alta. Con una sola opzione
+## obbligata non si chiede nulla. Ritorna l'opzione scelta.
+func _event_choice(f: int, title: String, o: Array, must: bool, no_label: String = "Non farlo") -> Dictionary:
+	if o.is_empty():
+		return {}
+	if not must:
+		o.append({ "id": "no", "label": no_label, "score": 0.0 })
+	if o.size() == 1:
+		return o[0]
+	return await ask(f, "event_choice", title, o, {})
+
+
+## Quanto vale per `f` un effetto DANNOSO su `u` (positivo se `u` è nemica).
+func _harm(u: Unit, f: int) -> float:
+	return stake_of(u) * (1.0 if u.faction != f else -1.2)
+
+
+func _unit_opts(units: Array, f: int, harmful: bool, verb: String) -> Array:
+	var o: Array = []
+	for u: Unit in units:
+		o.append({ "id": "unit", "unit": u.id, "score": _harm(u, f) * (1.0 if harmful else -1.0),
+			"label": "%s %s%s" % [verb, uname(u), "" if u.faction == f else " (nemica)"] })
+	return o
+
+
+## Mette un Incendio in `h` (E46/E48): via Fumo e Fortificazioni; chi c'è dentro
+## viene spostato dal proprietario in un esagono adiacente, o è eliminato.
+func _set_blaze(h: Vector2i) -> void:
+	var hd: GameState.HexData = s.hex_at(h.x, h.y)
+	if hd == null or hd.has_blaze or Rules.is_water_hex(s, h.x, h.y):
+		return
+	hd.has_blaze = true
+	hd.has_smoke = false
+	hd.smoke = 0
+	hd.has_foxhole = false
+	hd.fortification = Domain.Fort.NONE
+	say("   Incendio in %s." % lbl(h), "fate", { "hex": h })
+	for side: int in [opp(s.active_faction), s.active_faction]:
+		for u: Unit in _side_at(side, h):
+			var o: Array = []
+			for nb in HexGrid.neighbors(h.x, h.y):
+				if not in_map(nb):
+					continue
+				var nd: GameState.HexData = s.hex_at(nb.x, nb.y)
+				if nd == null or nd.has_blaze or int(Domain.TERRAIN_MOVE_COST.get(nd.terrain, 1)) >= 99 or enemy_in(nb, side):
+					continue
+				o.append({ "id": "hex", "hex": nb, "label": lbl(nb), "score": float(Rules.cover_at(s, nb.x, nb.y, false)) })
+			if o.is_empty():
+				kill(u, "intrappolata dall'incendio")
+				continue
+			var a := await _event_choice(side, "INCENDIO in %s · %s deve uscire: tocca l'esagono adiacente in cui si sposta." % [lbl(h), u.unit_name], o, true)
+			var to: Vector2i = a.get("hex", o[0]["hex"])
+			s.set_unit_pos(u, to.x, to.y)
+			say("   %s fugge dall'incendio in %s." % [u.unit_name, lbl(to)], "move", { "unit": u.id, "from": h, "to": to, "who": side })
+	update_objectives()
+
+
+func _event_more(c: Card, f: int) -> bool:
+	var d := opp(f)
+	match c.event_name:
+		"SUPPORTO AEREO":
+			var rh := random_hex(f)
+			var hexes: Array = []
+			var bd := 999
+			for u in s.units.values():
+				if not u.is_man():
+					continue
+				var dd := HexGrid.distance(rh.x, rh.y, u.q, u.r)
+				if dd < bd:
+					bd = dd
+					hexes = [u.pos()]
+				elif dd == bd and not hexes.has(u.pos()):
+					hexes.append(u.pos())
+			var o: Array = []
+			for h: Vector2i in hexes:
+				var sc := 0.0
+				var names: Array = []
+				for u in s.men_at(h.x, h.y):
+					sc += _harm(u, f)
+					names.append(u.unit_name)
+				o.append({ "id": "hex", "hex": h, "score": sc, "label": "Colpisci %s: %s" % [lbl(h), ", ".join(names)] })
+			var a := await _event_choice(f, "SUPPORTO AEREO · esagono casuale %s: puoi ROMPERE tutte le unità nell'esagono occupato più vicino (amiche comprese)." % lbl(rh), o, false, "Non chiamare l'attacco")
+			if a.get("id", "no") == "hex":
+				var th: Vector2i = a["hex"]
+				say("   Supporto aereo su %s!" % lbl(th), "fate", { "hex": th, "fx": "arty" })
+				for u in s.men_at(th.x, th.y):
+					await hit(u, "Supporto aereo")
+			else:
+				say("   Supporto aereo (esagono casuale %s): nessun attacco." % lbl(rh), "fate", { "hex": rh })
+			return true
+		"MACERIE":
+			var rh2 := random_hex(f)
+			var hd2: GameState.HexData = s.hex_at(rh2.x, rh2.y)
+			if hd2 == null or hd2.has_blaze or hd2.has_foxhole or hd2.fortification != Domain.Fort.NONE or Rules.is_water_hex(s, rh2.x, rh2.y):
+				say("   Macerie, esagono casuale %s: nessun effetto." % lbl(rh2), "fate", { "hex": rh2 })
+			else:
+				hd2.fortification = Domain.Fort.WIRE
+				say("   Macerie: Filo spinato in %s." % lbl(rh2), "fate", { "hex": rh2 })
+			return true
+		"SHOCK DA COMBATTIMENTO":
+			var rh3 := random_hex(f)
+			var near: Array = []
+			var bd3 := 999
+			for u in s.units.values():
+				if not u.is_man():
+					continue
+				var dd3 := HexGrid.distance(rh3.x, rh3.y, u.q, u.r)
+				if dd3 < bd3:
+					bd3 = dd3
+					near = [u]
+				elif dd3 == bd3:
+					near.append(u)
+			var a3 := await _event_choice(f, "SHOCK DA COMBATTIMENTO · esagono casuale %s: più unità sono alla stessa distanza, scegli quale si rompe." % lbl(rh3), _unit_opts(near, f, true, "Rompi"), true)
+			var v3: Unit = s.unit_by_id(String(a3.get("unit", "")))
+			if v3 != null:
+				await hit(v3, "Shock da combattimento (esagono casuale %s)" % lbl(rh3))
+			return true
+		"UCCISO IN AZIONE":
+			var br: Array = []
+			for u in s.units.values():
+				if u.is_man() and not u.efficient:
+					br.append(u)
+			if br.is_empty():
+				say("   Ucciso in azione: nessuna unità rotta in gioco.", "fate")
+				return true
+			var a4 := await _event_choice(f, "UCCISO IN AZIONE · devi scegliere un'unità ROTTA (tua o nemica): è eliminata.", _unit_opts(br, f, true, "Elimina"), true)
+			var v4: Unit = s.unit_by_id(String(a4.get("unit", "")))
+			if v4 != null:
+				kill(v4, "Ucciso in azione")
+			return true
+		"INFILTRAZIONI":
+			var it := await _support_roll(f, "Infiltrazioni", false)
+			if it.is_empty() or over:
+				return true
+			var rh5 := random_hex(f)
+			var o5: Array = []
+			for h: Vector2i in _placeable_around(rh5, f, 4):
+				if not enemy_in(h, f):
+					o5.append({ "id": "hex", "hex": h, "label": lbl(h), "score": float(Rules.cover_at(s, h.x, h.y, false)) + (2.0 if s.objective_at(h.x, h.y) != null else 0.0) })
+			if o5.is_empty():
+				say("   Infiltrazioni: esagono casuale %s, nessun posto dove comparire." % lbl(rh5), "fate", { "hex": rh5 })
+				return true
+			var a5 := await _event_choice(f, "INFILTRAZIONI · %s compare dentro o accanto all'esagono casuale %s: tocca dove." % [String(it["nome"]), lbl(rh5)], o5, true)
+			var h5: Vector2i = a5.get("hex", o5[0]["hex"])
+			_spawn_support(f, it, h5)
+			say("   Infiltrazioni: %s compare in %s." % [String(it["nome"]), lbl(h5)], "fate", { "hex": h5, "who": f })
+			update_objectives()
+			return true
+		"FUOCO DI SOPPRESSIONE":
+			var mgs: Array = []
+			for w in s.units.values():
+				if w.is_weapon() and w.faction == f and w.efficient and w.unit_class == Domain.UnitClass.MG and not is_radio(w) and special_kind(w) == "":
+					var cr: Unit = s.unit_by_id(w.carrier_id)
+					if cr != null and cr.efficient and not cr.suppressed:
+						mgs.append(w)
+			var tg: Array = []
+			for e in men(d):
+				if e.suppressed:
+					continue
+				for w: Unit in mgs:
+					var dd6 := HexGrid.distance(w.q, w.r, e.q, e.r)
+					if dd6 >= 1 and dd6 <= Rules.range_with_command(s, w) and HexGrid.has_los(w.q, w.r, e.q, e.r, s):
+						tg.append(e)
+						break
+			if tg.is_empty():
+				say("   Fuoco di soppressione: nessun nemico a tiro di una tua mitragliatrice.", "fate")
+				return true
+			var a6 := await _event_choice(f, "FUOCO DI SOPPRESSIONE · puoi SOPPRIMERE un'unità nemica a tiro e in vista di una tua mitragliatrice.", _unit_opts(tg, f, true, "Sopprimi"), false)
+			var v6: Unit = s.unit_by_id(String(a6.get("unit", "")))
+			if v6 != null:
+				v6.suppressed = true
+				say("   Fuoco di soppressione: %s è soppressa." % uname(v6), "fate", { "unit": v6.id })
+			return true
+		"ACQUATTARSI":
+			var n7 := 0
+			for u in men(f):
+				if u.type != Domain.UnitType.SQUAD or u.suppressed:
+					continue
+				var in_cmd := false
+				for L in men(f):
+					if L.is_leader() and HexGrid.distance(L.q, L.r, u.q, u.r) <= maxi(L.command, 0):
+						in_cmd = true
+				if not in_cmd:
+					u.suppressed = true
+					n7 += 1
+			say("   Acquattarsi: %d Squadre dei %s fuori dal raggio di un comandante sono soppresse." % [n7, side_name(f)], "fate")
+			return true
+		"TEMPRATI DALLA GUERRA":
+			var c8: Array = men(f).filter(func(x: Unit) -> bool: return not x.veteran)
+			if c8.is_empty():
+				return true
+			var o8: Array = []
+			for u: Unit in c8:
+				o8.append({ "id": "unit", "unit": u.id, "score": stake_of(u) + (0.5 if s.weapon_carried_by(u.id) != null else 0.0), "label": "Veterana: %s" % uname(u) })
+			var a8 := await _event_choice(f, "TEMPRATI DALLA GUERRA · scegli una tua unità: diventa VETERANA (+1 a FP, gittata, movimento e morale).", o8, true)
+			var v8: Unit = s.unit_by_id(String(a8.get("unit", "")))
+			if v8 != null:
+				v8.veteran = true
+				say("   Temprati dalla guerra: %s è veterana." % uname(v8), "fate", { "unit": v8.id })
+			return true
+		"MEDICO":
+			var br9: Array = []
+			for u in s.units.values():
+				if u.is_man() and not u.efficient:
+					br9.append(u)
+			if br9.is_empty():
+				say("   Medico: nessuna unità rotta in gioco.", "fate")
+				return true
+			var a9 := await _event_choice(f, "MEDICO · devi scegliere un'unità ROTTA (tua o nemica): si riprende.", _unit_opts(br9, f, false, "Riprendi"), true)
+			var v9: Unit = s.unit_by_id(String(a9.get("unit", "")))
+			if v9 != null:
+				v9.efficient = true
+				say("   Medico: %s si riprende." % uname(v9), "fate", { "unit": v9.id })
+			return true
+		"BREZZA":
+			var removed := 0
+			var blazes: Array = []
+			for q in s.map_cols:
+				for r in s.map_rows:
+					var hd10: GameState.HexData = s.hex_at(q, r)
+					if hd10 == null:
+						continue
+					if hd10.has_smoke:
+						hd10.has_smoke = false
+						hd10.smoke = 0
+						removed += 1
+					if hd10.has_blaze:
+						blazes.append(Vector2i(q, r))
+			say("   Brezza: tolti %d segnalini Fumo; vento in direzione %d." % [removed, c.dice_white], "fate")
+			for b: Vector2i in blazes:
+				var to10 := Rules.artillery_drift(s, b.x, b.y, false, c.dice_white, 1)
+				if to10.x >= 0 and in_map(to10):
+					await _set_blaze(to10)
+			return true
+		"INCENDIO":
+			var rh11 := random_hex(f)
+			var hd11: GameState.HexData = s.hex_at(rh11.x, rh11.y)
+			if hd11 == null or hd11.has_blaze or Rules.is_water_hex(s, rh11.x, rh11.y):
+				say("   Incendio, esagono casuale %s: nessun effetto." % lbl(rh11), "fate", { "hex": rh11 })
+			else:
+				await _set_blaze(rh11)
+			return true
+		"POLVERE":
+			var rh12 := random_hex(f)
+			var hd12: GameState.HexData = s.hex_at(rh12.x, rh12.y)
+			if hd12 == null or hd12.has_blaze or Rules.is_water_hex(s, rh12.x, rh12.y):
+				say("   Polvere, esagono casuale %s: nessun effetto." % lbl(rh12), "fate", { "hex": rh12 })
+			else:
+				say("   Polvere: Fumo %d in %s." % [place_smoke(rh12), lbl(rh12)], "fate", { "hex": rh12, "fx": "smoke" })
+			return true
+		"EROE":
+			for u in men(f):
+				if u.hero:
+					say("   Eroe: l'Eroe dei %s è già in gioco." % side_name(f), "fate")
+					return true
+			var o13: Array = []
+			var seen13 := {}
+			for u in men(f):
+				if seen13.has(u.hex_key()):
+					continue
+				seen13[u.hex_key()] = true
+				var icons := 0
+				var brk := 0.0
+				for m in _side_at(f, u.pos()):
+					icons += m.soldier_icons()
+					if not m.efficient:
+						brk += stake_of(m)
+				if icons + 1 <= 7:
+					o13.append({ "id": "hex", "hex": u.pos(), "label": lbl(u.pos()), "score": 1.0 + brk + (1.0 if s.objective_at(u.q, u.r) != null else 0.0) })
+			if o13.is_empty():
+				return true
+			var a13 := await _event_choice(f, "EROE · compare il tuo Eroe: tocca l'esagono, fra quelli con tue unità, in cui metterlo. Potrà far riprendere un'unità rotta lì presente.", o13, true)
+			var h13: Vector2i = a13.get("hex", o13[0]["hex"])
+			_team_seq += 1
+			var hero := UnitChart.build_unit("HERO-%s-%d" % [Domain.FACTION_SHORT.get(f, "U"), _team_seq], f, "Hero", h13.x, h13.y, UnitChart.nation_code(nation(f)))
+			hero.hero = true
+			hero.unit_name = "Eroe"
+			s.units[hero.id] = hero
+			UnitChart.apply_broken_side(hero, UnitChart.nation_code(nation(f)))
+			say("   Eroe: un Eroe dei %s compare in %s!" % [side_name(f), lbl(h13)], "fate", { "hex": h13, "who": f })
+			var br13: Array = _side_at(f, h13).filter(func(x: Unit) -> bool: return not x.efficient)
+			if not br13.is_empty():
+				var a13b := await _event_choice(f, "EROE · puoi far RIPRENDERE un'unità rotta nell'esagono dell'Eroe.", _unit_opts(br13, f, false, "Riprendi"), false)
+				var v13: Unit = s.unit_by_id(String(a13b.get("unit", "")))
+				if v13 != null:
+					v13.efficient = true
+					say("   L'Eroe rincuora %s: si riprende." % uname(v13), "fate", { "unit": v13.id })
+			return true
+		"INTERDIZIONE":
+			var c14: Array = []
+			for u in s.units.values():
+				if u.is_man() and not u.suppressed and Rules.cover_at(s, u.q, u.r, false) < 1:
+					c14.append(u)
+			if c14.is_empty():
+				say("   Interdizione: nessuna unità allo scoperto.", "fate")
+				return true
+			var a14 := await _event_choice(f, "INTERDIZIONE · devi SOPPRIMERE un'unità (tua o nemica) che sta in un esagono con copertura inferiore a 1.", _unit_opts(c14, f, true, "Sopprimi"), true)
+			var v14: Unit = s.unit_by_id(String(a14.get("unit", "")))
+			if v14 != null:
+				v14.suppressed = true
+				say("   Interdizione: %s è soppressa." % uname(v14), "fate", { "unit": v14.id })
+			return true
+		"TRINCERAMENTO":
+			var o15: Array = []
+			var seen15 := {}
+			for u in men(f):
+				var hd15: GameState.HexData = s.hex_at(u.q, u.r)
+				if seen15.has(u.hex_key()) or hd15 == null or hd15.has_foxhole or hd15.has_blaze or hd15.fortification != Domain.Fort.NONE or Rules.is_water_hex(s, u.q, u.r):
+					continue
+				seen15[u.hex_key()] = true
+				o15.append({ "id": "hex", "hex": u.pos(), "label": "Buche in %s" % lbl(u.pos()),
+					"score": stake_at(u.pos(), f) + (2.0 if s.objective_at(u.q, u.r) != null else 0.0) - Rules.cover_at(s, u.q, u.r, false) * 0.5 })
+			var a15 := await _event_choice(f, "TRINCERAMENTO · puoi mettere delle Buche in un esagono occupato da tue unità.", o15, false)
+			if a15.get("id", "no") == "hex":
+				s.hex_at(a15["hex"].x, a15["hex"].y).has_foxhole = true
+				say("   Trinceramento: Buche in %s." % lbl(a15["hex"]), "fate", { "hex": a15["hex"] })
+			return true
+		"PROMOZIONE SUL CAMPO":
+			for u in men(f):
+				if u.unit_name == "Soldato semplice":
+					say("   Promozione sul campo: il Soldato semplice è già in gioco.", "fate")
+					return true
+			var br16: Array = s.broken_men_of(f)
+			var o16: Array = []
+			var seen16 := {}
+			for u: Unit in br16:
+				if seen16.has(u.hex_key()):
+					continue
+				seen16[u.hex_key()] = true
+				var ic := 0
+				for m in _side_at(f, u.pos()):
+					ic += m.soldier_icons()
+				if ic + 1 <= 7:
+					o16.append({ "id": "hex", "hex": u.pos(), "label": lbl(u.pos()), "score": stake_at(u.pos(), f) })
+			var a16 := await _event_choice(f, "PROMOZIONE SUL CAMPO · puoi far comparire il Soldato semplice (Morale 6, Comando 2) nell'esagono di una tua unità rotta.", o16, false)
+			if a16.get("id", "no") == "hex":
+				var h16: Vector2i = a16["hex"]
+				_team_seq += 1
+				var pv := UnitChart.build_unit("PVT-%s-%d" % [Domain.FACTION_SHORT.get(f, "U"), _team_seq], f, "Private", h16.x, h16.y, UnitChart.nation_code(nation(f)))
+				pv.unit_name = "Soldato semplice"
+				s.units[pv.id] = pv
+				UnitChart.apply_broken_side(pv, UnitChart.nation_code(nation(f)))
+				say("   Promozione sul campo: un Soldato semplice prende il comando in %s." % lbl(h16), "fate", { "hex": h16, "who": f })
+			return true
+		"PRIGIONIERI DI GUERRA":
+			var c17: Array = []
+			for u: Unit in s.broken_men_of(f):
+				var near17 := enemy_in(u.pos(), f)
+				for nb in HexGrid.neighbors(u.q, u.r):
+					if in_map(nb) and enemy_in(nb, f):
+						near17 = true
+				if near17:
+					c17.append(u)
+			if c17.is_empty():
+				say("   Prigionieri di guerra: nessuna unità rotta dei %s a contatto col nemico." % side_name(f), "fate")
+				return true
+			var o17: Array = []
+			for u: Unit in c17:
+				o17.append({ "id": "unit", "unit": u.id, "score": -stake_of(u), "label": "Si arrende %s" % uname(u) })
+			var a17 := await _event_choice(f, "PRIGIONIERI DI GUERRA · devi scegliere una tua unità rotta a contatto col nemico: è eliminata.", o17, true)
+			var v17: Unit = s.unit_by_id(String(a17.get("unit", "")))
+			if v17 != null:
+				kill(v17, "fatta prigioniera")
+			return true
+		"COMMISSARIO":
+			var rs := AX if nation(AX) == "russian" else (AL if nation(AL) == "russian" else -1)
+			if rs < 0 or s.broken_men_of(rs).is_empty():
+				say("   Commissario: nessuna unità sovietica rotta.", "fate")
+				return true
+			var o18: Array = []
+			for u: Unit in s.broken_men_of(rs):
+				o18.append({ "id": "unit", "unit": u.id, "score": Bot.p_2d6_lt(morale_of(u) + 1) * stake_of(u) - (1.0 - Bot.p_2d6_lt(morale_of(u) + 1)) * stake_of(u), "label": "%s (Morale %d)" % [uname(u), morale_of(u)] })
+			var a18 := await _event_choice(rs, "COMMISSARIO · scegli una tua unità rotta: tiri i dadi, se superi il suo Morale è eliminata, altrimenti si riprende.", o18, true)
+			var v18: Unit = s.unit_by_id(String(a18.get("unit", "")))
+			if v18 != null:
+				var m18 := morale_of(v18)
+				var r18 := await roll(rs, "il Commissario su %s (Morale %d)" % [v18.unit_name, m18], Callable(), { "no_trigger": true })
+				if int(r18["sum"]) > m18:
+					kill(v18, "il Commissario")
+				else:
+					v18.efficient = true
+					say("   Commissario: %s si riprende." % uname(v18), "fate", { "unit": v18.id })
+			return true
+		"ZAPPATORI":
+			var o19: Array = []
+			for q in s.map_cols:
+				for r in s.map_rows:
+					var hd19: GameState.HexData = s.hex_at(q, r)
+					if hd19 == null or not (hd19.fortification in [Domain.Fort.MINES, Domain.Fort.WIRE]):
+						continue
+					var h19 := Vector2i(q, r)
+					var mine := 99
+					var foe := 99
+					for u in s.units.values():
+						if u.is_man():
+							var dd19 := HexGrid.distance(u.q, u.r, q, r)
+							if u.faction == f:
+								mine = mini(mine, dd19)
+							else:
+								foe = mini(foe, dd19)
+					o19.append({ "id": "hex", "hex": h19, "score": float(foe - mine) * (-1.0 if is_defender(f) else 1.0),
+						"label": "Togli %s in %s" % ["le Mine" if hd19.fortification == Domain.Fort.MINES else "il Filo", lbl(h19)] })
+			if o19.is_empty():
+				say("   Zappatori: nessun campo minato o reticolato sulla mappa.", "fate")
+				return true
+			var a19 := await _event_choice(f, "ZAPPATORI · puoi togliere dalla mappa un segnalino Mine o Filo spinato.", o19, false)
+			if a19.get("id", "no") == "hex":
+				s.hex_at(a19["hex"].x, a19["hex"].y).fortification = Domain.Fort.NONE
+				say("   Zappatori: sgombrato %s." % lbl(a19["hex"]), "fate", { "hex": a19["hex"] })
+			return true
+		"SCONTRO SENZA PERDITE":
+			var n20 := int(s.casualties.get(d, 0))
+			if n20 > 0:
+				add_vp(f, n20, "Integrità sul campo: 1 PV per ogni unità nemica fra le perdite")
+			else:
+				say("   Integrità sul campo: il nemico non ha ancora perdite, nessun PV.", "fate")
 			return true
 	return false
 

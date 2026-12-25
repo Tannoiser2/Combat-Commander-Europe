@@ -38,6 +38,9 @@ var busy: bool = false            ## cronaca in riproduzione / IA al lavoro
 
 const SETTINGS_PATH := "user://settings.cfg"
 var tutorial_enabled: bool = true
+var tutor: Tutorial = null        ## istruttore della partita guidata (null = partita normale)
+var hint_index: int = -1          ## opzione consigliata per la decisione in corso (-1 = nessuna)
+var cards_full: bool = false      ## mano mostrata a carte intere (false = metà alta, più grandi)
 
 var _queue: Array = []
 var _timer: Timer
@@ -51,6 +54,7 @@ func _ready() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
 		tutorial_enabled = bool(cfg.get_value("ui", "tutorial", true))
+		cards_full = bool(cfg.get_value("ui", "cards_full", false))
 		speed = float(cfg.get_value("ui", "speed", 1.0))
 
 
@@ -58,6 +62,7 @@ func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("ui", "tutorial", tutorial_enabled)
 	cfg.set_value("ui", "speed", speed)
+	cfg.set_value("ui", "cards_full", cards_full)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -73,19 +78,49 @@ func start_new_game(human_faction: int = Flow.AX, scenario_num: int = 1,
 	human = human_faction
 	mode = p_mode
 	difficulty = p_difficulty
+	tutor = null
+	hint_index = -1
 	flow = Flow.new_game(scenario_num, human_faction, seed_value)
 	bots.clear()
 	match mode:
 		Mode.VS_AI:
-			bots[flow.opp(human)] = Bot.new(flow, difficulty)
+			bots[flow.opp(human)] = Bot.new(flow, difficulty, seed_value + 11 if seed_value != 0 else 0)
 		Mode.DEMO:
 			bots[Flow.AX] = Bot.new(flow, difficulty)
 			bots[Flow.AL] = Bot.new(flow, difficulty)
 	_queue.clear()
 	paused = false
-	flow.manual_setup = mode == Mode.VS_AI
+	flow.manual_setup = mode == Mode.VS_AI and seed_value != Tutorial.SEED
 	flow.start()
 	_after_engine()
+
+
+## Partita guidata: scenario 1 con i Tedeschi, sempre con le stesse carte, e
+## l'istruttore che spiega ogni passo.
+func start_tutorial() -> void:
+	start_new_game(Flow.AX, Tutorial.SCENARIO, 1, Mode.VS_AI, Tutorial.SEED)
+	tutor = Tutorial.new()
+
+
+## Opzione consigliata ({} se non c'è un consiglio in vista).
+func hint_option() -> Dictionary:
+	var p := pending()
+	if p.is_empty() or hint_index < 0 or hint_index >= (p["options"] as Array).size():
+		return {}
+	return p["options"][hint_index]
+
+
+## Calcola (con la stessa IA dell'avversario, al livello più alto) la mossa
+## consigliata per la decisione in corso.
+func ask_hint() -> void:
+	var p := pending()
+	if p.is_empty():
+		return
+	if tutor != null:
+		hint_index = tutor.suggest(flow)
+	else:
+		hint_index = Bot.new(flow, 2, 7).pick()
+	decision_changed.emit()
 
 
 ## Il lato indicato è giocato da una persona?
@@ -222,6 +257,7 @@ func choose(index: int) -> void:
 	var p := pending()
 	if p.is_empty():
 		return
+	hint_index = -1
 	flow.answer(index)
 	_after_engine()
 
@@ -350,3 +386,6 @@ func _sync_legacy() -> void:
 		s.fire_ready_ids.append(id)
 	for id in p.get("selected", []):
 		s.ordered_group.append(String(id))
+	for id in flow.cur_group:
+		if not s.ordered_group.has(String(id)):
+			s.ordered_group.append(String(id))

@@ -39,6 +39,7 @@ var _last_tap := 0
 var _hover := Vector2i(-1, -1)
 var _fx: Array = []          ## effetti temporanei: { kind, a, b, t0, dur }
 var _t := 0.0
+var _cmd_layer := 0          ## 0 = aree di comando (sotto le pedine), 1 = fili (sopra)
 
 
 func _ready() -> void:
@@ -201,15 +202,8 @@ func _draw() -> void:
 	var pulse := 0.5 + 0.5 * sin(_t * 5.0)
 	_draw_ground(s)
 	_draw_objectives(s)
-	# Raggio di Comando del comandante scelto.
-	if p.has("leader") and p.has("radius"):
-		var L: Unit = s.unit_by_id(String(p["leader"]))
-		if L != null:
-			for q in s.map_cols:
-				for r in s.map_rows:
-					if HexGrid.distance(L.q, L.r, q, r) <= int(p["radius"]):
-						draw_colored_polygon(_corners(q, r, 0.98), Color(1.0, 0.75, 0.2, 0.13))
-						draw_polyline(_closed(_corners(q, r, 0.98)), Color(1.0, 0.75, 0.2, 0.35), 1.5)
+	_cmd_layer = 0
+	_draw_command(s, p)
 	# Esagoni che si possono toccare.
 	var hex_opts := {}
 	var unit_opts := {}
@@ -240,9 +234,107 @@ func _draw() -> void:
 		var ph: Vector2i = p["hex"]
 		draw_polyline(_closed(_corners(ph.x, ph.y, 1.0)), Color(1.0, 0.25, 0.2, 0.6 + 0.4 * pulse), 4.0)
 	_draw_units(s, p, unit_opts, pulse)
+	_cmd_layer = 1
+	_draw_command(s, p)
+	_draw_hint(s, pulse)
 	_draw_fx()
 	if _hover.x >= 0:
 		draw_polyline(_closed(_corners(_hover.x, _hover.y, 1.0)), Color(1, 1, 1, 0.35), 1.5)
+
+
+## Il COMANDO reso visibile: l'area che ogni comandante copre e un filo dorato
+## fino a ciascun uomo che può attivare (o che ha attivato per l'Ordine in corso).
+func _draw_command(s: GameState, p: Dictionary) -> void:
+	var fl := Game.flow
+	if fl == null:
+		return
+	var kind := String(p.get("kind", ""))
+	var me := Game.viewer()
+	var hs := _hs()
+	# Passo 2 dell'attivazione: l'area del comandante scelto, piena.
+	if p.has("leader") and p.has("radius"):
+		var L: Unit = s.unit_by_id(String(p["leader"]))
+		if L != null:
+			_radius_area(s, L, int(p["radius"]), 0.15, 0.45)
+			var sel: Array = p.get("selected", [])
+			for o: Dictionary in p["options"]:
+				if not o.has("unit"):
+					continue
+				var m: Unit = s.unit_by_id(String(o["unit"]))
+				if m == null:
+					continue
+				var on := sel.has(m.id)
+				_wire(hex_center(L.q, L.r), hex_center(m.q, m.r), COL_GOLD if on else Color(0.7, 0.7, 0.7, 0.55), hs * (0.07 if on else 0.035), not on)
+		return
+	# Scelta dell'Ordine o di chi attivare: ogni comandante libero mostra chi comanda.
+	if kind in ["turn", "activate"] and int(p.get("who", -1)) == me:
+		var cands := {}
+		if kind == "activate":
+			for o: Dictionary in p["options"]:
+				cands[String(o.get("unit", ""))] = true
+		for L2 in s.men_of(me):
+			if not L2.is_leader() or L2.activated:
+				continue
+			if kind == "activate" and not cands.has(L2.id):
+				continue
+			var fol := fl.followers_of(L2)
+			if fol.is_empty():
+				continue
+			_radius_area(s, L2, maxi(L2.command, 0), 0.07 if kind == "turn" else 0.11, 0.4)
+			for m2 in fol:
+				_wire(hex_center(L2.q, L2.r), hex_center(m2.q, m2.r), Color(1.0, 0.8, 0.25, 0.7 if kind == "turn" else 0.9), hs * 0.06, false)
+		return
+	# Ordine in corso dato da un comandante: resta il filo verso i suoi uomini.
+	if fl.cur_order >= 0 and fl.cur_leader != "":
+		var L3: Unit = s.unit_by_id(fl.cur_leader)
+		if L3 != null:
+			for id in fl.cur_group:
+				var m3: Unit = s.unit_by_id(String(id))
+				if m3 != null and m3.id != L3.id and m3.pos() != L3.pos():
+					_wire(hex_center(L3.q, L3.r), hex_center(m3.q, m3.r), Color(1.0, 0.8, 0.25, 0.35), hs * 0.03, false)
+
+
+func _radius_area(s: GameState, L: Unit, radius: int, fill: float, edge: float) -> void:
+	if _cmd_layer != 0:
+		return
+	for q in s.map_cols:
+		for r in s.map_rows:
+			if HexGrid.distance(L.q, L.r, q, r) <= radius:
+				draw_colored_polygon(_corners(q, r, 0.98), Color(1.0, 0.75, 0.2, fill))
+				draw_polyline(_closed(_corners(q, r, 0.98)), Color(1.0, 0.75, 0.2, edge), 1.5)
+
+
+## Filo di comando fra due esagoni (tratteggiato se l'unità è esclusa).
+func _wire(a: Vector2, b: Vector2, col: Color, width: float, dashed: bool) -> void:
+	if _cmd_layer != 1 or a.distance_to(b) < 2.0:
+		return
+	var w := maxf(1.5, width)
+	if dashed:
+		draw_dashed_line(a, b, col, w, w * 3.0)
+	else:
+		draw_line(a, b, Color(0, 0, 0, col.a * 0.5), w + 2.0)
+		draw_line(a, b, col, w)
+	draw_circle(b, w * 1.6, col)
+
+
+## Mossa consigliata (istruttore o pulsante Consiglio): doppio anello bianco.
+func _draw_hint(s: GameState, pulse: float) -> void:
+	var o := Game.hint_option()
+	if o.is_empty() or o.has("card"):
+		return
+	var c := Vector2(-1, -1)
+	if o.has("hex"):
+		c = hex_center(o["hex"].x, o["hex"].y)
+	elif o.has("unit"):
+		var u: Unit = s.unit_by_id(String(o["unit"]))
+		if u != null:
+			c = hex_center(u.q, u.r)
+	if c.x < 0:
+		return
+	var hs := _hs()
+	draw_arc(c, hs * (0.86 + 0.06 * pulse), 0, TAU, 40, Color(1, 1, 1, 0.95), 4.0)
+	draw_arc(c, hs * (1.02 + 0.06 * pulse), 0, TAU, 40, Color(1, 1, 1, 0.6), 2.0)
+	_badge(c + Vector2(0, -hs * 1.08), "CONSIGLIO", Color(1, 1, 1))
 
 
 func _closed(pts: PackedVector2Array) -> PackedVector2Array:
@@ -283,7 +375,7 @@ func _draw_ground(s: GameState) -> void:
 			for k in 5:
 				var a := k * 1.26 + _t * 0.25
 				draw_circle(c + Vector2(cos(a), sin(a)) * hs * 0.32, hs * 0.38, Color(0.92, 0.92, 0.92, 0.33))
-			_txt("FUMO", c + Vector2(0, -hs * 0.62), hs * 0.24, Color(1, 1, 1))
+			_txt("FUMO %d" % HexGrid.smoke_of(hd), c + Vector2(0, -hs * 0.62), hs * 0.26, Color(1, 1, 1))
 
 
 func _draw_objectives(s: GameState) -> void:
@@ -319,6 +411,15 @@ func _draw_units(s: GameState, p: Dictionary, unit_opts: Dictionary, pulse: floa
 	var sel: Array = p.get("selected", [])
 	var focus := String(p.get("unit", p.get("leader", "")))
 	var kind := String(p.get("kind", ""))
+	var fl := Game.flow
+	var me := Game.viewer()
+	var planning := kind in ["turn", "activate"] and int(p.get("who", -1)) == me
+	var commanded := {}
+	if planning:
+		for L in s.men_of(me):
+			if L.is_leader() and not L.activated:
+				for m in fl.followers_of(L):
+					commanded[m.id] = true
 	for k in by_hex:
 		var stack: Array = by_hex[k]
 		stack.sort_custom(func(a: Unit, b: Unit) -> bool: return a.id < b.id)
@@ -346,8 +447,49 @@ func _draw_units(s: GameState, p: Dictionary, unit_opts: Dictionary, pulse: floa
 					var g := COL_GOLD
 					g.a = 0.55 + 0.45 * pulse
 					draw_rect(rect.grow(3 + 2 * pulse), g, false, 4.0)
-					if kind == "activate" and u.is_leader() and u.command > 0:
-						_badge(rect.position + Vector2(sz * 0.5, -hs * 0.02), "COMANDA %d" % u.command, COL_GOLD)
+					if kind == "activate" and u.is_leader():
+						var nf := fl.followers_of(u).size()
+						if nf > 0:
+							_badge(rect.position + Vector2(sz * 0.5, -hs * 0.02), "COMANDA %d UNITÀ" % nf, COL_GOLD)
+			# Stato rispetto all'Ordine in corso: chi deve ancora agire, chi agisce, chi ha finito.
+			var chip := _order_chip(fl, u, p)
+			if not chip.is_empty():
+				_badge(Vector2(rect.get_center().x, rect.end.y + hs * 0.05), String(chip[0]), chip[1])
+			elif planning and u.faction == me:
+				if u.activated:
+					_badge(Vector2(rect.get_center().x, rect.end.y + hs * 0.05), "GIÀ ATTIVATA", Color(0.62, 0.62, 0.6))
+				elif commanded.has(u.id):
+					_chevron(rect.position + Vector2(sz * 0.16, sz * 0.16), sz * 0.2)
+
+
+## Etichetta di stato dell'unità nell'Ordine in corso: [testo, colore] oppure [].
+func _order_chip(fl: Flow, u: Unit, p: Dictionary) -> Array:
+	if fl == null:
+		return []
+	if fl.op_group.has(u.id):
+		return ["PRONTA AL FUOCO", Color(1.0, 0.45, 0.3)]
+	if fl.cur_order < 0 or not fl.cur_group.has(u.id):
+		return []
+	var verbs: Array = ["", "", ""]
+	match fl.cur_order:
+		Domain.OrderType.MOVE: verbs = ["DEVE MUOVERE", "MUOVE ORA", "HA MOSSO"]
+		Domain.OrderType.FIRE: verbs = ["PUÒ SPARARE", "SPARA ORA", "HA SPARATO"]
+		Domain.OrderType.ADVANCE: verbs = ["PUÒ AVANZARE", "AVANZA ORA", "HA AVANZATO"]
+		_: return []
+	var now: Array = p.get("selected", [])
+	if u.id == fl.cur_unit or (String(p.get("kind", "")) == "move" and now.has(u.id)):
+		return [verbs[1], Color(0.35, 0.85, 1.0)]
+	if fl.cur_done.has(u.id):
+		return [verbs[2], Color(0.55, 0.75, 0.55)]
+	return [verbs[0], Color(1.0, 0.78, 0.25)]
+
+
+## Gallone dorato: l'unità è nel raggio di un comandante ancora libero.
+func _chevron(c: Vector2, r: float) -> void:
+	draw_circle(c, r * 1.25, Color(0.05, 0.05, 0.05, 0.85))
+	for k in 2:
+		var y := c.y - r * 0.35 + k * r * 0.6
+		draw_polyline(PackedVector2Array([Vector2(c.x - r * 0.7, y + r * 0.35), Vector2(c.x, y - r * 0.25), Vector2(c.x + r * 0.7, y + r * 0.35)]), COL_GOLD, maxf(1.5, r * 0.28))
 
 
 func _badge(center: Vector2, t: String, col: Color) -> void:

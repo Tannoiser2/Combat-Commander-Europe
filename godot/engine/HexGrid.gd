@@ -142,6 +142,16 @@ static func has_los(
 		return true
 	var path := line(q1, r1, q2, r2)
 	var e1 := elev_of(state, q1, r1)
+	# T86: chi sta in un Canalone si vede (e vede) solo da un esagono adiacente o
+	# da una quota più alta.
+	if dist > 1:
+		var g1: GameState.HexData = state.hex_at(q1, r1)
+		var g2: GameState.HexData = state.hex_at(q2, r2)
+		var ee2 := elev_of(state, q2, r2)
+		if g1 != null and g1.terrain == Domain.TerrainType.GULLY and ee2 <= e1:
+			return false
+		if g2 != null and g2.terrain == Domain.TerrainType.GULLY and e1 <= ee2:
+			return false
 	var e2 := elev_of(state, q2, r2)
 	var hi := maxi(e1, e2)
 	var lo := mini(e1, e2)

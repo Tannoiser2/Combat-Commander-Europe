@@ -124,13 +124,13 @@ static func cover_at(state: GameState, q: int, r: int, vs_ordnance: bool) -> int
 ## penalità del Filo spinato.
 static func range_with_command(state: GameState, u: Unit) -> int:
 	var cmd := weapon_command_bonus(state, u) if u.is_weapon() else unit_command_bonus(state, u)
-	return u.range + cmd - wire_penalty(state, u) - (1 if u.suppressed else 0)
+	return u.range + cmd - wire_penalty(state, u) - (1 if u.suppressed else 0) + (1 if u.veteran else 0)
 
 
 ## Movimento effettivo includendo il Comando del leader co-locato (3.3.1.2).
 static func move_with_command(state: GameState, u: Unit) -> int:
 	# 13.2: la soppressione toglie 1 a FP, Gittata, Movimento e Morale.
-	return u.move + unit_command_bonus(state, u) - (1 if u.suppressed else 0)
+	return u.move + unit_command_bonus(state, u) - (1 if u.suppressed else 0) + (1 if u.veteran else 0)
 
 
 ## PM effettivi disponibili per la Mossa: base + Comando, meno il malus
@@ -149,7 +149,7 @@ static func fp_with_command(state: GameState, u: Unit) -> int:
 	if u.ordnance:
 		return u.fp - wire_penalty(state, u)
 	var cmd := weapon_command_bonus(state, u) if u.is_weapon() else unit_command_bonus(state, u)
-	return u.fp + cmd - wire_penalty(state, u) - (1 if u.suppressed else 0)
+	return u.fp + cmd - wire_penalty(state, u) - (1 if u.suppressed else 0) + (1 if u.veteran else 0)
 
 
 ## Deriva della granata d'artiglieria (O18.2.2). Partendo da (q,r):

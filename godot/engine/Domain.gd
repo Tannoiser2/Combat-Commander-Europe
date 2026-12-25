@@ -158,6 +158,7 @@ const TERRAIN_HINDRANCE := {
 	TerrainType.ORCHARD: 2,
 	TerrainType.FIELD:   1,
 	TerrainType.MARSH:   1,
+	TerrainType.BRIDGE:  1,
 }
 
 ## Blocco della LOS: true = questo terreno interrompe la linea di vista.
@@ -257,13 +258,13 @@ const BOT_DIFFICULTY_LABELS := {
 }
 
 const ORDER_LABELS := {
-	OrderType.MOVE:        "Mossa",
+	OrderType.MOVE:        "Muovere",
 	OrderType.FIRE:        "Fuoco",
-	OrderType.ADVANCE:     "Avanzata",
-	OrderType.RECOVER:     "Recupero",
-	OrderType.ROUT:        "Ritirata",
-	OrderType.PASS:        "Passa",
-	OrderType.ARTY:        "Artiglieria",
+	OrderType.ADVANCE:     "Avanzare",
+	OrderType.RECOVER:     "Recuperare",
+	OrderType.ROUT:        "Rotta",
+	OrderType.PASS:        "Passare",
+	OrderType.ARTY:        "Richiesta di artiglieria",
 	OrderType.ARTY_DENIED: "Artiglieria negata",
 }
 

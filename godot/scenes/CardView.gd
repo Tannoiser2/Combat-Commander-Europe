@@ -12,13 +12,17 @@ var playable: bool = false
 var selected: bool = false
 var marked: bool = false        ## scelta per lo scarto
 var face_down: bool = false
+var hinted: bool = false        ## è la carta consigliata dall'istruttore
+## Frazione dell'altezza della carta mostrata dal controllo (1 = tutta). In mano
+## si mostra la metà alta — Ordine e Azione — così le scritte restano grandi.
+var crop: float = 1.0
 var _tex: Texture2D = null
 
 const ORDER_IT := {
-	Domain.OrderType.MOVE: "MOSSA", Domain.OrderType.FIRE: "FUOCO",
-	Domain.OrderType.ADVANCE: "AVANZATA", Domain.OrderType.RECOVER: "RECUPERO",
-	Domain.OrderType.ROUT: "RITIRATA", Domain.OrderType.PASS: "ORDINI CONTRADDITTORI",
-	Domain.OrderType.ARTY: "RICHIESTA D'ARTIGLIERIA", Domain.OrderType.ARTY_DENIED: "ARTIGLIERIA NEGATA",
+	Domain.OrderType.MOVE: "MUOVERE", Domain.OrderType.FIRE: "FUOCO",
+	Domain.OrderType.ADVANCE: "AVANZARE", Domain.OrderType.RECOVER: "RECUPERARE",
+	Domain.OrderType.ROUT: "ROTTA", Domain.OrderType.PASS: "PASSARE (SCARTARE)",
+	Domain.OrderType.ARTY: "RICHIESTA DI ARTIGLIERIA", Domain.OrderType.ARTY_DENIED: "ARTIGLIERIA NEGATA",
 }
 const ORDER_COL := {
 	Domain.OrderType.MOVE: Color(0.25, 0.42, 0.25), Domain.OrderType.FIRE: Color(0.55, 0.20, 0.15),
@@ -45,6 +49,7 @@ func setup(c: Card, i: int) -> void:
 
 
 func _ready() -> void:
+	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
@@ -80,7 +85,8 @@ func _wrap(t: String, f: Font, sz: int, w: float) -> Array:
 
 
 func _draw() -> void:
-	var r := Rect2(Vector2.ZERO, size)
+	var vis := Rect2(Vector2.ZERO, size)
+	var r := Rect2(Vector2.ZERO, Vector2(size.x, size.y / maxf(0.2, crop)))
 	if face_down or card == null:
 		draw_rect(r, Color(0.16, 0.19, 0.14))
 		draw_rect(r.grow(-5), Tema.EDGE, false, 2.0)
@@ -90,7 +96,7 @@ func _draw() -> void:
 	if _tex != null:
 		draw_texture_rect(_tex, r, false)
 	else:
-		var u := size.y / 385.0
+		var u := r.size.y / 385.0
 		draw_rect(r, Color(0.13, 0.14, 0.11))
 		var oc: Color = ORDER_COL.get(card.order, Color(0.3, 0.3, 0.3))
 		draw_rect(Rect2(4, 4, size.x - 8, 96 * u), oc)
@@ -98,7 +104,7 @@ func _draw() -> void:
 		_line(String(ORDER_IT.get(card.order, "?")), 56 * u, int(26 * u), Color(1, 1, 1))
 		draw_rect(Rect2(4, 104 * u, size.x - 8, 92 * u), Color(0.22, 0.25, 0.18))
 		_line("AZIONE", 124 * u, int(15 * u), Color(1, 1, 1, 0.6), false)
-		_line(card.action_name if card.action_name != "" else "nessuna", 152 * u, int(22 * u), Tema.PAPER)
+		_line(Glossario.vista(card.action_name) if card.action_name != "" else "nessuna", 152 * u, int(22 * u), Tema.PAPER)
 		draw_rect(Rect2(4, 200 * u, size.x - 8, 92 * u), Color(0.19, 0.18, 0.15))
 		_line("EVENTO", 220 * u, int(15 * u), Color(1, 1, 1, 0.6), false)
 		_line(card.event_name.to_upper(), 248 * u, int(20 * u), Tema.PAPER)
@@ -113,16 +119,23 @@ func _draw() -> void:
 		if cons != "":
 			_line(cons, 372 * u, int(15 * u), Color(1.0, 0.5, 0.35))
 	if marked:
-		draw_rect(r, Color(0.7, 0.1, 0.1, 0.45))
+		draw_rect(vis, Color(0.7, 0.1, 0.1, 0.45))
 		_line("SCARTA", size.y * 0.5, int(size.x * 0.2), Color(1, 1, 1))
+	if hinted:
+		draw_rect(vis.grow(-5), Color(1, 1, 1), false, 3.0)
+		var hf := Tema.bold_font()
+		var hs := int(maxf(12.0, size.x * 0.11))
+		var hw := hf.get_string_size("CONSIGLIO", HORIZONTAL_ALIGNMENT_LEFT, -1, hs).x
+		draw_rect(Rect2((size.x - hw) * 0.5 - 6, size.y - hs * 1.7, hw + 12, hs * 1.5), Color(1, 1, 1, 0.92))
+		draw_string(hf, Vector2((size.x - hw) * 0.5, size.y - hs * 0.6), "CONSIGLIO", HORIZONTAL_ALIGNMENT_LEFT, -1, hs, Color(0.1, 0.1, 0.08))
 	if selected:
-		draw_rect(r.grow(-1), Color(0.3, 0.85, 1.0), false, 5.0)
+		draw_rect(vis.grow(-1), Color(0.3, 0.85, 1.0), false, 5.0)
 	elif playable:
 		var p := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 220.0)
-		draw_rect(r.grow(-1), Color(1.0, 0.82, 0.25, p), false, 4.0)
+		draw_rect(vis.grow(-1), Color(1.0, 0.82, 0.25, p), false, 4.0)
 	else:
-		draw_rect(r, Color(0, 0, 0, 0.38))
-		draw_rect(r.grow(-1), Color(0, 0, 0, 0.8), false, 2.0)
+		draw_rect(vis, Color(0, 0, 0, 0.38))
+		draw_rect(vis.grow(-1), Color(0, 0, 0, 0.8), false, 2.0)
 
 
 func _process(_d: float) -> void:

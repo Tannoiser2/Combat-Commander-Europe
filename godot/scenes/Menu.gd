@@ -56,6 +56,9 @@ func _catalog_entry(num: int) -> Dictionary:
 
 # ─── Costruzione UI ───────────────────────────────────────────────────────────
 
+var _book: Regolamento = null
+
+
 func _build_ui() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	theme = Tema.get_theme()
@@ -72,10 +75,25 @@ func _build_ui() -> void:
 	scroll.anchor_bottom = 1.0
 	scroll.offset_left = 12
 	scroll.offset_right = 262
-	scroll.offset_top = 12
+	scroll.offset_top = 62
 	scroll.offset_bottom = -58  # spazio per versione + Changelog in basso
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	add_child(scroll)
+	# In cima: la partita guidata, per chi comincia.
+	var tut := Button.new()
+	tut.text = "IMPARA: PARTITA GUIDATA"
+	tut.tooltip_text = "Lo scenario 1 con un istruttore che spiega ogni passo e consiglia le mosse"
+	tut.focus_mode = Control.FOCUS_NONE
+	tut.position = Vector2(12, 12)
+	tut.size = Vector2(250, 44)
+	tut.add_theme_font_override("font", Tema.bold_font())
+	tut.add_theme_stylebox_override("normal", Tema.box(Tema.BRASS.darkened(0.5), Tema.BRASS, 2, 4, 8))
+	tut.pressed.connect(func() -> void:
+		Game.start_tutorial()
+		get_tree().change_scene_to_file("res://scenes/Partita.tscn"))
+	add_child(tut)
+	resized.connect(_fit_list)
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override("separation", 2)
@@ -153,22 +171,38 @@ func _build_ui() -> void:
 	bar.add_child(ver)
 	var clog_btn := Button.new()
 	clog_btn.text = "Novità"
-	clog_btn.custom_minimum_size.x = 80
+	clog_btn.custom_minimum_size.x = 72
 	clog_btn.pressed.connect(func() -> void:
 		if _changelog != null:
 			_changelog.visible = not _changelog.visible)
 	bar.add_child(clog_btn)
 	_build_changelog_panel()
 	var rules_btn := Button.new()
-	rules_btn.text = "Regole dello scenario"
-	rules_btn.custom_minimum_size.x = 170
+	rules_btn.text = "Regole scenario"
+	rules_btn.custom_minimum_size.x = 128
 	rules_btn.pressed.connect(func() -> void:
 		if _rules_panel != null:
 			_rules_panel.visible = not _rules_panel.visible)
 	bar.add_child(rules_btn)
 	_build_rules_panel()
+	var book_btn := Button.new()
+	book_btn.text = "Regolamento"
+	book_btn.custom_minimum_size.x = 108
+	book_btn.pressed.connect(func() -> void:
+		if _book == null:
+			_book = Regolamento.new()
+			_book.set_anchors_preset(Control.PRESET_FULL_RECT)
+			_book.offset_left = 14
+			_book.offset_top = 14
+			_book.offset_right = -14
+			_book.offset_bottom = -14
+			add_child(_book)
+			_book.setup()
+		else:
+			_book.visible = not _book.visible)
+	bar.add_child(book_btn)
 	var diff_opt := OptionButton.new()
-	diff_opt.custom_minimum_size.x = 150
+	diff_opt.custom_minimum_size.x = 132
 	for i in 3:
 		diff_opt.add_item("IA: %s" % ["Recluta", "Di linea", "Veterano"][i], i)
 	diff_opt.selected = 1
@@ -177,7 +211,7 @@ func _build_ui() -> void:
 	diff_opt.item_selected.connect(func(idx: int) -> void: _difficulty = idx)
 	bar.add_child(diff_opt)
 	var mode_opt := OptionButton.new()
-	mode_opt.custom_minimum_size.x = 190
+	mode_opt.custom_minimum_size.x = 176
 	mode_opt.add_item("Contro l'IA", 0)
 	mode_opt.add_item("Due giocatori, un tavolo", 1)
 	mode_opt.add_item("Dimostrazione: IA contro IA", 2)
@@ -232,6 +266,21 @@ func _build_list() -> void:
 		btn.tooltip_text = "%s — %s" % [sc.get("luogo", ""), sc.get("data", "")]
 		btn.pressed.connect(_select.bind(num))
 		_list.add_child(btn)
+	_fit_list()
+
+
+## Tutti e 24 gli scenari nella colonna, senza scorrere: l'altezza dei pulsanti
+## si adatta alla finestra.
+func _fit_list() -> void:
+	if _list == null or _list.get_child_count() == 0:
+		return
+	var n := _list.get_child_count()
+	var h := floorf((size.y - 62.0 - 58.0) / float(n)) - 2.0
+	for b in _list.get_children():
+		if b is Button:
+			b.custom_minimum_size.y = clampf(h, 20.0, 36.0)
+			b.add_theme_font_size_override("font_size", 16 if h >= 30.0 else (15 if h >= 25.0 else 13))
+			b.add_theme_stylebox_override("normal", Tema.box(Tema.PANEL_HI, Tema.EDGE, 1, 3, 3 if h < 30.0 else 6))
 
 
 # ─── Selezione / avvio ────────────────────────────────────────────────────────
