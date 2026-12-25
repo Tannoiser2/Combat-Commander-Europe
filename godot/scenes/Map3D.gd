@@ -67,6 +67,9 @@ var _last_unit_pos := {}   ## id unità → Vector2i(q,r) noto (per animare lo s
 var _pending_slide := {}   ## id unità → Vector3 posizione mondo di partenza dello slittamento
 var _unit_heading := {}    ## id unità → yaw (rad): direzione verso cui guardano le figure
 var _pieces := []          ## [{id, node}] pedine correnti (per il click preciso sulle pile)
+var _troops := {}          ## id unità → soldati animati che restano in scena fra un aggiornamento e l'altro
+var _dying: Array = []     ## soldati caduti: finiscono l'animazione, poi spariscono
+var _troops_root: Node3D
 var _tip: PanelContainer   ## pannello informativo al passaggio del mouse
 var _tip_label: RichTextLabel
 var _hover_hex := Vector2i(-9999, -9999)
@@ -92,6 +95,10 @@ func _ready() -> void:
 	_build_static(s)
 	_dynamic = Node3D.new()
 	add_child(_dynamic)
+	_troops_root = Node3D.new()
+	add_child(_troops_root)
+	if not Game.chronicle.is_connected(_on_chronicle):
+		Game.chronicle.connect(_on_chronicle)
 	_fx = Node3D.new()
 	add_child(_fx)
 	_los_layer = Node3D.new()  ## strumento Modalità LOS (aggiornato a parte, drag fluido)
@@ -225,6 +232,136 @@ func _hex_info_text(s: GameState, q: int, r: int) -> String:
 		var stxt := "  [i]%s[/i]" % ", ".join(st) if st.size() > 0 else ""
 		txt += "\n• %s (%s) PdF%d G%d M%d%s" % [u.unit_name, fac, u.fp, u.range, u.move, stxt]
 	return txt
+
+
+# ─── Soldati animati (modelli e animazioni di Ambush) ─────────────────────────
+
+func _now() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+
+## Lato del modello e tinta dell'uniforme per nazione: ci sono due modelli
+## (fante tedesco e fante americano); le altre nazioni li riusano ritinti.
+func _troop_look(u: Unit) -> Array:
+	var nat := Game.flow.nation(u.faction) if Game.flow != null else ""
+	match nat:
+		"german": return ["de", Color(1, 1, 1)]
+		"american": return ["us", Color(1, 1, 1)]
+		"russian": return ["us", Color(0.86, 0.74, 0.52)]
+		"british", "canadian", "anzac", "polish": return ["us", Color(0.90, 0.82, 0.58)]
+		"french", "yugoslav": return ["us", Color(0.66, 0.74, 0.86)]
+		"italian", "romanian": return ["de", Color(0.80, 0.90, 0.74)]
+	return ["de" if u.faction == Domain.Faction.GERMAN else "us", Color(1, 1, 1)]
+
+
+func _troop_weapon(u: Unit, fi: int, lato: String) -> String:
+	if u.is_leader():
+		return "mp40" if lato == "de" else "carabina"
+	var w := Game.state.weapon_carried_by(u.id) if Game.state != null else null
+	if fi == 0 and w != null and w.unit_class == Domain.UnitClass.MG:
+		return "mg" if lato == "de" else "bar"
+	if fi == 3:
+		return "mp40" if lato == "de" else "bar"
+	return "kar98k" if lato == "de" else "garand"
+
+
+## I soldati animati dell'unità: creati una volta e poi solo spostati.
+func _troop_for(u: Unit) -> Dictionary:
+	var look := _troop_look(u)
+	var sig := "%s|%d|%d" % [String(look[0]), u.type, u.soldier_icons()]
+	if _troops.has(u.id) and String(_troops[u.id]["sig"]) == sig and is_instance_valid(_troops[u.id]["node"]):
+		return _troops[u.id]
+	if _troops.has(u.id) and is_instance_valid(_troops[u.id]["node"]):
+		(_troops[u.id]["node"] as Node3D).queue_free()
+	var holder := Node3D.new()
+	_troops_root.add_child(holder)
+	# Una Squadra mostra 3 soldati animati (non 4): ogni figura ha scheletro e
+	# animazioni, e su tablet e browser il numero pesa.
+	var count := mini(3, maxi(1, u.soldier_icons()))
+	var offs := _figure_offsets(count)
+	var figs: Array = []
+	for fi in count:
+		var inner := Node3D.new()
+		inner.scale = Vector3.ONE * (0.90 / Soldato3D.ALTEZZA)
+		inner.position = offs[fi]
+		inner.rotation.y = _fig_jitter(u.id, fi)
+		holder.add_child(inner)
+		var sd := Soldato3D.new()
+		inner.add_child(sd)
+		sd.prepara(String(look[0]), _troop_weapon(u, fi, String(look[0])))
+		if look[1] != Color(1, 1, 1):
+			sd.tinta(look[1])
+		figs.append(sd)
+	var tr := { "node": holder, "figs": figs, "sig": sig, "fresh": true, "born": true,
+		"moving_until": 0.0, "shot": -1.0, "hit": -1.0, "target": Vector3.ZERO }
+	_troops[u.id] = tr
+	return tr
+
+
+## Rimette la targhetta (dipende da stato e selezione) senza rifare i soldati.
+func _retag_badge(node: Node3D, u: Unit, sel: bool) -> void:
+	for c in node.get_children():
+		if c.has_meta("badge"):
+			node.remove_child(c)
+			c.queue_free()
+	var before := node.get_child_count()
+	_attach_badge(node, u, 0.90 + 0.5, sel)
+	for i in range(before, node.get_child_count()):
+		node.get_child(i).set_meta("badge", true)
+
+
+func _on_chronicle(ev: Dictionary) -> void:
+	if String(ev.get("fx", "")) == "break" and _troops.has(String(ev.get("unit", ""))):
+		_troops[String(ev["unit"])]["hit"] = _now()
+	if String(ev.get("kind", "")) == "fire":
+		for pid in ev.get("pieces", []):
+			var p: Unit = Game.state.unit_by_id(String(pid)) if Game.state != null else null
+			if p == null:
+				continue
+			var id := p.carrier_id if (p.is_weapon() and p.carrier_id != "") else p.id
+			if _troops.has(id):
+				_troops[id]["shot"] = _now()
+				# chi spara si gira verso il bersaglio
+				if ev.has("to") and ev.has("from") and ev["to"] != ev["from"]:
+					var a := _hex_img(ev["from"].x, ev["from"].y)
+					var b := _hex_img(ev["to"].x, ev["to"].y)
+					var yaw := atan2(b.x - a.x, b.y - a.y)
+					_unit_heading[id] = yaw
+					(_troops[id]["node"] as Node3D).rotation.y = yaw
+
+
+func _process(_delta: float) -> void:
+	if _troops.is_empty() and _dying.is_empty():
+		return
+	var now := _now()
+	var s := Game.state
+	for id in _troops:
+		var tr: Dictionary = _troops[id]
+		var u: Unit = s.unit_by_id(String(id)) if s != null else null
+		var post := "piedi"
+		if u != null and u.suppressed:
+			post = "prono"
+		elif u != null and not u.efficient:
+			post = "acc"
+		var st := { "ora": now, "nuovo": tr["born"], "muove": now < float(tr["moving_until"]),
+			"sparo": tr["shot"], "colpo": tr["hit"], "postura": post }
+		for sd in tr["figs"]:
+			if is_instance_valid(sd):
+				sd.aggiorna(st)
+		tr["born"] = false
+	for i in range(_dying.size() - 1, -1, -1):
+		var d: Dictionary = _dying[i]
+		var left := float(d["until"]) - now
+		if left <= 0.0 or not is_instance_valid(d["node"]):
+			if is_instance_valid(d["node"]):
+				(d["node"] as Node3D).queue_free()
+			_dying.remove_at(i)
+			continue
+		for sd in d["figs"]:
+			if is_instance_valid(sd):
+				sd.aggiorna({ "ora": now, "morto": true, "postura": "piedi" })
+				if left < 1.2:
+					sd.trasparenza(1.0 - left / 1.2)
 
 
 ## Lo spostamento di un'unità: memorizza la posizione di partenza così che, al
@@ -362,6 +499,12 @@ func _explosion_delayed(pos: Vector3, delay: float, big: bool = false) -> void:
 
 ## Stacca la pedina dell'unità `id` dal layer dinamico (così sopravvive al refresh)
 ## e la restituisce; null se non c'è. La toglie anche dalla lista dei click.
+func _retag_gone(node: Node3D) -> void:
+	for c in node.get_children():
+		if c.has_meta("badge"):
+			c.queue_free()
+
+
 func _detach_piece(id: String) -> Node3D:
 	for i in range(_pieces.size() - 1, -1, -1):
 		if _pieces[i]["id"] == id:
@@ -404,6 +547,19 @@ func _grenade_land(node: Node3D, at: Vector3) -> void:
 ## Unità eliminata: la pedina sprofonda e svanisce, con un'esplosione.
 func _on_unit_eliminated(id: String) -> void:
 	if not active:
+		return
+	if _troops.has(id):
+		# I soldati cadono sul posto (animazione di morte) e poi svaniscono.
+		var tr: Dictionary = _troops[id]
+		_troops.erase(id)
+		for i in range(_pieces.size() - 1, -1, -1):
+			if _pieces[i]["id"] == id:
+				_pieces.remove_at(i)
+		if is_instance_valid(tr["node"]):
+			_retag_gone(tr["node"])
+			_explosion((tr["node"] as Node3D).position + Vector3(0.0, 0.3, 0.0))
+			_dying.append({ "node": tr["node"], "figs": tr["figs"], "until": _now() + 4.5 })
+		_last_unit_pos.erase(id)
 		return
 	var pn := _detach_piece(id)
 	if pn != null and is_instance_valid(pn):
@@ -966,6 +1122,12 @@ func _los_label_3d(s: GameState, kind: int) -> String:
 
 
 func _add_pieces(s: GameState) -> void:
+	# Soldati di unità che non ci sono più (uscite dalla mappa, sostituite).
+	for id in _troops.keys():
+		if not s.units.has(id):
+			if is_instance_valid(_troops[id]["node"]):
+				(_troops[id]["node"] as Node3D).queue_free()
+			_troops.erase(id)
 	var by_hex := {}
 	for u in s.units.values():
 		var k := "%d,%d" % [u.q, u.r]
@@ -984,6 +1146,26 @@ func _add_pieces(s: GameState) -> void:
 			# non sollevando la pedina: meno invasivo e più chiaro.
 			var base := Vector3(ci.x * _world, top_y, ci.y * _world) + off
 			_last_unit_pos[u.id] = Vector2i(u.q, u.r)
+			if u.is_man() and Soldato3D.disponibile():
+				var tr := _troop_for(u)
+				var tn: Node3D = tr["node"]
+				_retag_badge(tn, u, sel)
+				_pending_slide.erase(u.id)
+				if tr["fresh"]:
+					tn.position = base
+					tn.rotation.y = _unit_yaw(u)
+					tr["fresh"] = false
+				elif (tr["target"] as Vector3).distance_to(base) > 0.02:
+					var dist := tn.position.distance_to(base)
+					var dur := clampf(dist * 0.4, 0.3, 0.9)
+					if dist > 0.3:
+						tn.rotation.y = _unit_yaw(u)
+						tr["moving_until"] = _now() + dur
+					var twm := tn.create_tween()
+					twm.tween_property(tn, "position", base, dur)
+				tr["target"] = base
+				_pieces.append({ "id": u.id, "node": tn })
+				continue
 			# Figure 3D dei soldati (tante quante le "soldier icons": squadra 4,
 			# team 2, leader/arma 1) con segnalino sopra. Ripiego al segnalino
 			# billboard se il modello non è disponibile.

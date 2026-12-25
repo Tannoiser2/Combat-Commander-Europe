@@ -1,3 +1,32 @@
+[b]v0.52.0 — Audit: regole, comando, istruttore, IA[/b]
+
+[b]Regole corrette o aggiunte[/b]
+- [b]Dodici Eventi rifatti[/b] che erano sbagliati o senza effetto: Supporto aereo, Macerie (ora mette Filo spinato), Infiltrazioni (ora è un rinforzo presso l'esagono casuale), Interdizione, Fuoco di soppressione, Zappatori, Scontro senza perdite, Brezza, Eroe, Commissario, Temprati dalla guerra, Ucciso in azione, Medico, Prigionieri, Promozione sul campo, Trinceramento: ora chiedono le scelte previste.
+- [b]Fumo a valore variabile[/b] da 1 a 10; il Tempo ne toglie uno a scelta di chi lo fa avanzare.
+- [b]Armi guaste[/b] che si riparano o si perdono a ogni esagono casuale; tabella delle armi completata.
+- [b]Tiro fumogeno[/b] di mortai e cannoni; [b]colpi fra gli alberi[/b] (+2 contro il Bosco); armi speciali (Lanciafiamme, Carica esplosiva, Molotov).
+- [b]Muri e siepi[/b] danno copertura a chi è colpito attraverso; [b]canaloni[/b] visibili solo da vicino o dall'alto.
+- [b]Corpo a corpo[/b] con la Potenza di Fuoco corrente (Comando, soppressione); comandanti con Comando 0 che attivano chi sta con loro; [b]Veterani[/b] con +1 a tutti i valori; l'Eroe si attiva più volte.
+- [b]Passare l'arma[/b] durante il movimento; obbligo di eseguire l'Ordine dato; scelta della casella di rientro per chi esce; rinforzi piazzati dal proprietario; [b]sovraccarico[/b] con scelta di chi eliminare e divisione gratuita.
+
+[b]Comando e sequenza più chiari[/b]
+- [b]Fili dorati[/b] fra ogni comandante e gli uomini che può attivare, area di Comando, gallone sulle unità «in comando».
+- Sotto le pedine attivate: [b]DEVE MUOVERE, MUOVE ORA, HA MOSSO[/b] (e lo stesso per Fuoco e Avanzare).
+- [b]Striscia dei passi[/b]: a che punto sei dell'Ordine, e quale Ordine sta eseguendo l'avversario.
+- [b]Carte più grandi[/b]: in mano si vede la metà alta (Ordine e Azione); toccandone una compare intera con la spiegazione di quel che fa. Pulsante per tornare alle carte intere.
+- I nomi a schermo sono quelli stampati sulle carte.
+- Pulsante [b]Consiglio[/b]: segna la mossa che farebbe un giocatore esperto.
+
+[b]Imparare[/b]
+- [b]Partita guidata[/b] dal menu: lo scenario 1 con un istruttore che spiega ogni passo e consiglia la mossa.
+- [b]Regolamento[/b] completo in 16 capitoli, da sfogliare senza scorrere.
+
+[b]IA di seconda generazione[/b]
+- Mappa delle minacce, percorsi veri, presidio degli obiettivi, comandanti con le squadre, gestione della mano, uso ragionato dell'Iniziativa.
+
+[b]Vista 3D[/b]
+- [b]Soldati animati[/b] (quelli di Ambush): corrono, si accucciano se rotti, vanno a terra se soppressi, sparano, cadono.
+
 [b]v0.51.0 — Supporto, colline e movimento in gruppo[/b]
 - [b]Tabelle di Supporto[/b] delle sei nazioni (dalle schede ufficiali, per anno dello scenario).
 - [b]Unità Nascosta[/b]: il Difensore, quando l'avversario scarta, tira sulla Tabella di Supporto e fa comparire un'unità nella sua zona di schieramento.

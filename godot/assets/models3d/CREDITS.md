@@ -41,3 +41,12 @@ per nazione e tipo (`wpn_<nazione>_<tipo>.glb`):
 Stesso trattamento dei soldati (geometria originale, texture 512 JPEG). I tipi
 senza modello dedicato (es. MG media tedesca) ripiegano sull'arma più simile
 della stessa nazione.
+
+## Soldati animati (assets/soldati_animati)
+
+Portati dal progetto Ambush dello stesso autore: due personaggi con scheletro
+(fante tedesco e fante americano), la libreria di animazioni `animazioni.res`
+(25 animazioni Mixamo: fermo, corsa, accucciato, a terra, tiro, lancio, colpito,
+cadute) e le armi impugnate (Kar98k, MP40, MG, Garand, BAR, Bazooka). Le
+tessiture sono ridotte a 1024 px. Le altre nazioni riusano i due modelli con
+l'uniforme ritinta. Codice: scenes/Soldato3D.gd.

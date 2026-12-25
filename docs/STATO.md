@@ -1,4 +1,4 @@
-# Stato del gioco — v0.50.0 «Rifondazione»
+# Stato del gioco — v0.52.0
 
 ## Fatto e verificato con partite automatiche su tutti i 24 scenari
 
@@ -21,14 +21,24 @@
 - Muovere insieme (O21.2).
 - Targhette 3D nuove.
 
+## Aggiunto nella v0.52
+
+Vedi `docs/AUDIT_v0.52.md` per l'elenco completo, con i paragrafi del regolamento.
+
+- Sedici Eventi rifatti; fumo a valore variabile; armi guaste; tiro fumogeno; colpi fra gli alberi; armi speciali; muri, siepi e canaloni; passaggio dell'arma; sovraccarico, rinforzi e uscita a scelta del giocatore.
+- Fili di comando, etichette d'Ordine sulle pedine, striscia dei passi, carte grandi, nomi come sulle carte, pulsante Consiglio.
+- Partita guidata con istruttore; regolamento in 16 capitoli.
+- IA di seconda generazione (`engine/Bot.gd`), misurata contro la precedente con `tests/Duello`.
+- Soldati animati in 3D (da Ambush).
+
 ## Semplificazioni e cose ancora da fare
 
-1. **Schieramento**: il giocatore può spostare le sue unità nella zona o farle ridisporre in automatico; le regole di schieramento particolari di alcune schede non sono ancora imposte.
-2. **Salvataggio** della partita: non ancora collegato al nuovo motore.
-3. **Tabelle di Supporto**: i comandanti arrivano con i valori del loro grado (non quelli stampati sul singolo counter); le voci «solo OB finlandese» e i mortai «solo belgi/polacchi» sono escluse; Lanciafiamme e Carica esplosiva sono armi semplici (FP 11 e 12, gittata 1) senza le loro regole particolari.
-4. **Colline**: le quote sono per esagono intero (le mappe non registrano la linea di cresta dentro l'esagono), quindi la cresta coincide col bordo dell'esagono.
-5. **Armi guaste**: non si riparano/eliminano con l'Esagono Casuale (11.4); manca il trasferimento arma (O21.1.1).
-6. **Terreno**: obiettivi su edifici di più esagoni, fumo a valore variabile (ora vale sempre 3).
-7. **Regole speciali di scenario**: valgono quelle già presenti nei dati; le altre sono solo descritte in «Come si gioca».
-8. **Carte illustrate** per Britannici, Italiani e Francesi: per ora disegnate dal gioco.
-9. **Online su Firebase**: da fare.
+Elenco aggiornato nell'audit, paragrafo 1.4, e nel gioco al capitolo 16 del regolamento. In breve: quote per esagono intero; obiettivi negli edifici di più esagoni; valori del Fumo stimati; campi di riparazione delle armi da verificare; regole speciali di scenario solo in parte; salvataggio e gioco in rete non collegati; carte illustrate mancanti per Britannici, Italiani e Francesi.
+
+## Prove
+
+- `tests/RulesCheck` — controlli mirati sulle regole.
+- `tests/SelfPlay` — partite IA contro IA su tutti gli scenari.
+- `tests/Duello` — nuova IA contro la precedente.
+- `tests/Diagnosi` — radiografia di una partita.
+- `tests/UiTour`, `tests/Shot`, `tests/Soldati` — schermate per il controllo a vista.

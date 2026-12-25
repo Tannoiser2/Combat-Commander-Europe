@@ -36,7 +36,7 @@ jobs:
           pip install --quiet fonttools
           python3 tools/controlla_glifi.py
 
-      - name: Controlli mirati sulle regole (colline, strada, Tabelle di Supporto)
+      - name: Controlli mirati sulle regole
         run: |
           set -euxo pipefail
           "$GODOT" --headless --path godot res://tests/RulesCheck.tscn 2>&1 | tee rules_output.txt
